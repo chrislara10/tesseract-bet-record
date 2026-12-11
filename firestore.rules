@@ -1,0 +1,343 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following Cloud Firestore data structures
+// for BetTracker (private multi-user sports bet tracker):
+//
+// Collection: users
+// Document ID: {userId} (matches Firebase Auth UID)
+// Fields:
+//   - displayName: string | null (optional, <= 80 chars) - User display name
+//   - email: string | null (optional, <= 160 chars, valid email if non-empty) - User email (PII)
+//   - createdAt: timestamp (optional, immutable after creation) - Profile creation time
+//   - updatedAt: timestamp (optional) - Last profile update time
+//   - plan: string (backend/Admin SDK only, e.g. 'free' | 'pro') - Subscription tier
+//   - stripeCustomerId: string (backend/Admin SDK only) - Stripe customer identifier (PII)
+//   - subscriptionStatus: string (backend/Admin SDK only) - Stripe subscription status
+//
+// Collection: users/{userId}/bets
+// Document ID: {betId}
+// Required Fields:
+//   - betDate: string (1..20 chars, e.g. YYYY-MM-DD) - Date bet was placed
+//   - sportsbook: string (1..60 chars) - Sportsbook name
+//   - league: string (1..40 chars) - Sports league
+//   - betType: string (1..40 chars) - Bet market type (Moneyline, Spread, Total, etc.)
+//   - betAmount: number (> 0 and <= 10000000) - Wager stake
+//   - odds: number (!= 0, -1000000..1000000) - American odds
+//   - result: string (enum: 'Win' | 'Loss' | 'Push' | 'Pending') - Bet outcome
+// Optional Fields:
+//   - id: string | null (<= 128 chars, immutable if set) - Client-side bet ID
+//   - team: string | null (<= 100 chars) - Team or selection name
+//   - gameState: string | null (<= 40 chars) - e.g. Pregame | Live
+//   - betCategory: string | null (<= 40 chars) - e.g. Straight | Parlay | Teaser | Robin
+//   - opponentOdds: number | null - Opposing side American odds
+//   - spread: number | null - Point spread
+//   - total: number | null - Over/Under total line
+//   - overUnder: string | null (enum: 'Over' | 'Under') - Over/Under side
+//   - closingLine: number | null - Closing odds
+//   - closingTotal: number | null - Closing total
+//   - closingSpread: number | null - Closing spread
+//   - opponent: string | null (<= 100 chars) - Opposing team
+//   - gameDate: string | null (<= 20 chars) - Scheduled game date
+//   - player: string | null (<= 100 chars) - Player name for prop bets
+//   - propTarget: string | null (<= 100 chars) - Prop market target
+//   - tag: string | null (<= 60 chars) - Custom user tag
+//   - description: string | null (<= 2000 chars) - Notes / bet slip description
+//   - legs: list | null (<= 25 items) - Parlay/teaser leg objects
+//   - updatedAt: timestamp | null - Last updated server timestamp
+//
+// Collection: users/{userId}/config
+// Document ID: 'ref' (singleton reference config document per user)
+// Fields (all optional):
+//   - sportsbooks: list | null (<= 100 items) - Sportsbook name & startingBalance entries
+//   - leagues: list | null (<= 100 items) - Configured leagues
+//   - betTypes: list | null (<= 100 items) - Configured bet types
+//   - gameStates: list | null (<= 50 items) - Configured game states
+//   - results: list | null (<= 20 items) - Configured result labels
+//   - betCategories: list | null (<= 50 items) - Configured bet categories
+//   - tags: list | null (<= 200 items) - Configured custom tags
+//   - teamsByLeague: map | null (<= 100 entries) - League -> team list lookup
+//   - updatedAt: timestamp | null - Last updated server timestamp
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isRequiredString(data, field, minLen, maxLen) {
+      return field in data &&
+        data[field] is string &&
+        data[field].size() >= minLen &&
+        data[field].size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is number;
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is timestamp;
+    }
+
+    function isOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isOptionalMap(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is map && data[field].size() <= maxSize);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    // Validates client-editable fields on users/{userId}.
+    function isValidUserProfile(data) {
+      return isOptionalString(data, 'displayName', 80) &&
+        (
+          !('email' in data) ||
+          data.email == null ||
+          (
+            data.email is string &&
+            data.email.size() <= 160 &&
+            (data.email.size() == 0 || isValidEmail(data.email))
+          )
+        ) &&
+        isOptionalTimestamp(data, 'createdAt') &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    // Validates full bet schema on users/{userId}/bets/{betId}.
+    function isValidBet(data) {
+      return hasOnlyAllowedFields(data, [
+          'id',
+          'betDate',
+          'sportsbook',
+          'league',
+          'betType',
+          'team',
+          'betAmount',
+          'odds',
+          'result',
+          'gameState',
+          'betCategory',
+          'opponentOdds',
+          'spread',
+          'total',
+          'overUnder',
+          'closingLine',
+          'closingTotal',
+          'closingSpread',
+          'opponent',
+          'gameDate',
+          'player',
+          'propTarget',
+          'tag',
+          'description',
+          'legs',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields(data, [
+          'betDate',
+          'sportsbook',
+          'league',
+          'betType',
+          'betAmount',
+          'odds',
+          'result'
+        ]) &&
+        isRequiredString(data, 'betDate', 1, 20) &&
+        isRequiredString(data, 'sportsbook', 1, 60) &&
+        isRequiredString(data, 'league', 1, 40) &&
+        isRequiredString(data, 'betType', 1, 40) &&
+        data.betAmount is number &&
+        data.betAmount > 0 &&
+        data.betAmount <= 10000000 &&
+        data.odds is number &&
+        data.odds != 0 &&
+        data.odds >= -1000000 &&
+        data.odds <= 1000000 &&
+        data.result is string &&
+        data.result in ['Win', 'Loss', 'Push', 'Pending'] &&
+        isOptionalString(data, 'id', 128) &&
+        isOptionalString(data, 'team', 100) &&
+        isOptionalString(data, 'gameState', 40) &&
+        isOptionalString(data, 'betCategory', 40) &&
+        isOptionalNumber(data, 'opponentOdds') &&
+        isOptionalNumber(data, 'spread') &&
+        isOptionalNumber(data, 'total') &&
+        (
+          !('overUnder' in data) ||
+          data.overUnder == null ||
+          (data.overUnder is string && data.overUnder in ['Over', 'Under'])
+        ) &&
+        isOptionalNumber(data, 'closingLine') &&
+        isOptionalNumber(data, 'closingTotal') &&
+        isOptionalNumber(data, 'closingSpread') &&
+        isOptionalString(data, 'opponent', 100) &&
+        isOptionalString(data, 'gameDate', 20) &&
+        isOptionalString(data, 'player', 100) &&
+        isOptionalString(data, 'propTarget', 100) &&
+        isOptionalString(data, 'tag', 60) &&
+        isOptionalString(data, 'description', 2000) &&
+        isOptionalList(data, 'legs', 25) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    // Validates reference config document at users/{userId}/config/ref.
+    function isValidRefConfig(data) {
+      return hasOnlyAllowedFields(data, [
+          'sportsbooks',
+          'leagues',
+          'betTypes',
+          'gameStates',
+          'results',
+          'betCategories',
+          'tags',
+          'teamsByLeague',
+          'updatedAt'
+        ]) &&
+        isOptionalList(data, 'sportsbooks', 100) &&
+        isOptionalList(data, 'leagues', 100) &&
+        isOptionalList(data, 'betTypes', 100) &&
+        isOptionalList(data, 'gameStates', 50) &&
+        isOptionalList(data, 'results', 20) &&
+        isOptionalList(data, 'betCategories', 50) &&
+        isOptionalList(data, 'tags', 200) &&
+        isOptionalMap(data, 'teamsByLeague', 100) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User profile documents (PII + backend-managed monetization metadata)
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+
+      // Client may only initialize allowed profile fields; monetization fields
+      // (plan, stripeCustomerId, subscriptionStatus) are strictly backend-only.
+      allow create: if isOwner(userId) &&
+        hasOnlyAllowedFields(request.resource.data, [
+          'displayName',
+          'email',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidUserProfile(request.resource.data);
+
+      // Client may only modify displayName, email, and updatedAt.
+      // Backend-managed monetization fields and createdAt remain immutable to clients.
+      allow update: if isOwner(userId) &&
+        hasOnlyAllowedFields(request.resource.data, [
+          'displayName',
+          'email',
+          'createdAt',
+          'updatedAt',
+          'plan',
+          'stripeCustomerId',
+          'subscriptionStatus'
+        ]) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'updatedAt'
+        ]) &&
+        areImmutableFieldsUnchanged([
+          'createdAt',
+          'plan',
+          'stripeCustomerId',
+          'subscriptionStatus'
+        ]) &&
+        isValidUserProfile(request.resource.data);
+
+      // Prevent client-side deletion of profile & billing records
+      allow delete: if false;
+
+      // Private per-user bet records
+      match /bets/{betId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidBet(request.resource.data);
+
+        allow update: if isOwner(userId) &&
+          isValidBet(request.resource.data) &&
+          (
+            !('id' in resource.data) ||
+            !('id' in request.resource.data) ||
+            request.resource.data.id == resource.data.id
+          );
+
+        allow delete: if isOwner(userId);
+      }
+
+      // Private per-user reference configuration (singleton docId == 'ref')
+      match /config/{docId} {
+        allow read: if isOwner(userId) && docId == 'ref';
+
+        allow create: if isOwner(userId) &&
+          docId == 'ref' &&
+          isValidRefConfig(request.resource.data);
+
+        allow update: if isOwner(userId) &&
+          docId == 'ref' &&
+          isValidRefConfig(request.resource.data);
+
+        allow delete: if isOwner(userId) && docId == 'ref';
+      }
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

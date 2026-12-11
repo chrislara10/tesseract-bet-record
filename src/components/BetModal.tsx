@@ -1,0 +1,1160 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Camera,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  KeyRound,
+  Loader2,
+  MinusCircle,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { recognize } from 'tesseract.js';
+import type { Bet, BetLeg, BetResult, RefData } from '../types/bet';
+import { calcCLV, calcHold, calcToWin, formatCurrency, formatPct } from '../lib/betMath';
+import {
+  formatLegsSummary,
+  MEXICO_SPORTSBOOKS,
+  parseBetSlipText,
+  type ParsedBetSlip,
+} from '../lib/ocrParser';
+import {
+  getGeminiApiKey,
+  scanBetSlipWithGemini,
+  setGeminiApiKey,
+} from '../lib/geminiScanner';
+
+interface BetModalProps {
+  refData: RefData;
+  initialBet?: Bet | null;
+  initialMode?: 'manual' | 'scan';
+  onSave: (bet: Bet) => void;
+  onClose: () => void;
+}
+
+const RESULT_PILLS: Array<{
+  value: BetResult;
+  label: string;
+  icon: typeof Clock;
+  activeCls: string;
+}> = [
+  {
+    value: 'Pending',
+    label: 'Pendiente',
+    icon: Clock,
+    activeCls: 'bg-pending-soft text-pending border-pending/40 ring-1 ring-pending/20',
+  },
+  {
+    value: 'Win',
+    label: 'Ganada',
+    icon: Check,
+    activeCls: 'bg-success-soft text-success border-success/40 ring-1 ring-success/20',
+  },
+  {
+    value: 'Loss',
+    label: 'Perdida',
+    icon: XCircle,
+    activeCls: 'bg-error-soft text-error border-error/40 ring-1 ring-error/20',
+  },
+  {
+    value: 'Push',
+    label: 'Nula',
+    icon: MinusCircle,
+    activeCls: 'bg-paper-3 text-ink border-ink/30 ring-1 ring-ink/15',
+  },
+];
+
+export function BetModal({
+  refData,
+  initialBet,
+  initialMode = 'manual',
+  onSave,
+  onClose,
+}: BetModalProps) {
+  const today = new Date().toISOString().slice(0, 10);
+  const [mode, setMode] = useState<'manual' | 'scan'>(initialBet ? 'manual' : initialMode);
+
+  // Form fields
+  const [betDate, setBetDate] = useState(initialBet?.betDate ?? today);
+  const [sportsbook, setSportsbook] = useState(
+    initialBet?.sportsbook ?? refData.sportsbooks[0]?.name ?? 'Caliente',
+  );
+  const [league, setLeague] = useState(initialBet?.league ?? refData.leagues[0] ?? 'NBA');
+  const [betType, setBetType] = useState(initialBet?.betType ?? refData.betTypes[0] ?? 'Moneyline');
+  const [team, setTeam] = useState(initialBet?.team ?? '');
+  const [betAmount, setBetAmount] = useState(
+    initialBet?.betAmount != null ? String(initialBet.betAmount) : '10',
+  );
+  const [odds, setOdds] = useState(initialBet?.odds != null ? String(initialBet.odds) : '-110');
+  const [result, setResult] = useState<BetResult>(initialBet?.result ?? 'Pending');
+  const [gameState, setGameState] = useState(initialBet?.gameState ?? 'Pregame');
+  const [betCategory, setBetCategory] = useState(initialBet?.betCategory ?? 'Straight');
+
+  const [showOptional, setShowOptional] = useState(
+    Boolean(
+      initialBet?.closingLine != null ||
+        initialBet?.opponentOdds != null ||
+        initialBet?.spread != null ||
+        initialBet?.total != null ||
+        initialBet?.tag ||
+        initialBet?.player ||
+        initialBet?.description,
+    ),
+  );
+  const [showBookPicker, setShowBookPicker] = useState(false);
+
+  const [opponentOdds, setOpponentOdds] = useState(
+    initialBet?.opponentOdds != null ? String(initialBet.opponentOdds) : '',
+  );
+  const [spread, setSpread] = useState(initialBet?.spread != null ? String(initialBet.spread) : '');
+  const [total, setTotal] = useState(initialBet?.total != null ? String(initialBet.total) : '');
+  const [overUnder, setOverUnder] = useState<'' | 'Over' | 'Under'>(initialBet?.overUnder ?? '');
+  const [closingLine, setClosingLine] = useState(
+    initialBet?.closingLine != null ? String(initialBet.closingLine) : '',
+  );
+  const [closingSpread, setClosingSpread] = useState(
+    initialBet?.closingSpread != null ? String(initialBet.closingSpread) : '',
+  );
+  const [closingTotal, setClosingTotal] = useState(
+    initialBet?.closingTotal != null ? String(initialBet.closingTotal) : '',
+  );
+  const [opponent, setOpponent] = useState(initialBet?.opponent ?? '');
+  const [gameDate, setGameDate] = useState(initialBet?.gameDate ?? '');
+  const [player, setPlayer] = useState(initialBet?.player ?? '');
+  const [propTarget, setPropTarget] = useState(initialBet?.propTarget ?? '');
+  const [tag, setTag] = useState(initialBet?.tag ?? '');
+  const [description, setDescription] = useState(initialBet?.description ?? '');
+  const [legs, setLegs] = useState<BetLeg[]>(initialBet?.legs ?? []);
+
+  // OCR / Vision state
+  const [scanImageUrl, setScanImageUrl] = useState<string | null>(null);
+  const [lastFile, setLastFile] = useState<File | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanProgress, setScanProgress] = useState(0);
+  const [scanEngine, setScanEngine] = useState<'gemini' | 'tesseract' | null>(null);
+  const [scanResult, setScanResult] = useState<ParsedBetSlip | null>(null);
+  const [scanError, setScanError] = useState('');
+  const [geminiKey, setGeminiKeyState] = useState(() => getGeminiApiKey());
+  const [showKeyInput, setShowKeyInput] = useState(false);
+  const [keyDraft, setKeyDraft] = useState(() => getGeminiApiKey());
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+
+  const teamsForLeague = useMemo(
+    () => refData.teamsByLeague[league] ?? [],
+    [refData.teamsByLeague, league],
+  );
+
+  const allSportsbookNames = useMemo(
+    () =>
+      Array.from(
+        new Set([...MEXICO_SPORTSBOOKS, ...refData.sportsbooks.map((sb) => sb.name)]),
+      ),
+    [refData.sportsbooks],
+  );
+
+  // Support Ctrl+V pasting a screenshot directly in scan mode
+  useEffect(() => {
+    if (mode !== 'scan') return;
+    function onPaste(e: ClipboardEvent) {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            void runOcr(file);
+            break;
+          }
+        }
+      }
+    }
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [mode, refData]);
+
+  function applyParsedToForm(parsed: ParsedBetSlip) {
+    if (parsed.sportsbook) setSportsbook(parsed.sportsbook);
+    if (parsed.league) setLeague(parsed.league);
+    if (parsed.team) setTeam(parsed.team);
+    if (parsed.betType) setBetType(parsed.betType);
+    if (parsed.betCategory) setBetCategory(parsed.betCategory);
+    if (parsed.betAmount != null) setBetAmount(String(parsed.betAmount));
+    if (parsed.odds != null) setOdds(String(parsed.odds));
+    if (parsed.result) setResult(parsed.result);
+    if (parsed.spread != null) {
+      setSpread(String(parsed.spread));
+      setShowOptional(true);
+    }
+    if (parsed.total != null) {
+      setTotal(String(parsed.total));
+      setShowOptional(true);
+    }
+    if (parsed.overUnder) {
+      setOverUnder(parsed.overUnder);
+      setShowOptional(true);
+    }
+    if (parsed.legs.length > 0) {
+      setLegs(parsed.legs);
+    }
+    if (parsed.description) {
+      setDescription(parsed.description);
+    }
+  }
+
+  async function runOcr(file: File, overrideKey?: string) {
+    setScanError('');
+    setScanResult(null);
+    setScanning(true);
+    setScanProgress(12);
+    setLastFile(file);
+    const url = URL.createObjectURL(file);
+    setScanImageUrl(url);
+
+    const activeKey = (overrideKey ?? geminiKey).trim();
+
+    if (activeKey) {
+      setScanEngine('gemini');
+      try {
+        setScanProgress(45);
+        const parsed = await scanBetSlipWithGemini(file, activeKey, refData);
+        setScanResult(parsed);
+        applyParsedToForm(parsed);
+        setScanProgress(100);
+        setScanning(false);
+        return;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Error con Gemini';
+        setScanError(
+          `Gemini no respondió (${msg.slice(0, 80)}). Usando OCR local como respaldo...`,
+        );
+      }
+    }
+
+    setScanEngine('tesseract');
+    try {
+      const res = await recognize(file, 'eng+spa', {
+        logger: (m) => {
+          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+            setScanProgress(Math.max(15, Math.round(m.progress * 100)));
+          }
+        },
+      });
+      const parsed = parseBetSlipText(res.data.text || '', refData);
+      setScanResult(parsed);
+      applyParsedToForm(parsed);
+      setScanProgress(100);
+    } catch {
+      setScanError(
+        'No se pudo procesar la imagen. Intenta con una captura más nítida o llena los campos manualmente.',
+      );
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  function handleSaveGeminiKey() {
+    setGeminiApiKey(keyDraft);
+    const clean = keyDraft.trim();
+    setGeminiKeyState(clean);
+    setShowKeyInput(false);
+    if (clean && lastFile) {
+      void runOcr(lastFile, clean);
+    }
+  }
+
+  const parsedAmount = Number(betAmount);
+  const parsedOdds = Number(odds);
+  const parsedClose = closingLine !== '' ? Number(closingLine) : null;
+  const parsedOppOdds = opponentOdds !== '' ? Number(opponentOdds) : null;
+
+  const previewToWin = calcToWin(parsedAmount, parsedOdds);
+  const previewReturn = (Number.isFinite(parsedAmount) ? parsedAmount : 0) + previewToWin;
+  const previewClv = calcCLV(parsedOdds, parsedClose);
+  const previewHold = calcHold(parsedOdds, parsedOppOdds);
+
+  const [error, setError] = useState('');
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!betDate || !sportsbook || !league || !betType) {
+      setError('Completa los campos requeridos (fecha, sportsbook, liga y tipo).');
+      return;
+    }
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setError('El importe apostado debe ser mayor a 0.');
+      return;
+    }
+    if (!Number.isFinite(parsedOdds) || parsedOdds === 0) {
+      setError('Ingresa odds americanos válidos (ej. -110 o +130).');
+      return;
+    }
+
+    const cleanLegs = legs
+      .map((l) => ({
+        matchup: l.matchup.trim(),
+        selection: l.selection.trim(),
+        odds: l.odds != null && Number.isFinite(l.odds) ? l.odds : null,
+        result: l.result ?? 'Pending',
+      }))
+      .filter((l) => l.selection || l.matchup);
+
+    const finalDescription =
+      description.trim() || (cleanLegs.length > 0 ? formatLegsSummary(cleanLegs) : '');
+
+    onSave({
+      id: initialBet?.id ?? `bet-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      betDate,
+      sportsbook: sportsbook.trim(),
+      league,
+      betType,
+      team: team.trim(),
+      betAmount: parsedAmount,
+      odds: parsedOdds,
+      result,
+      gameState,
+      betCategory: cleanLegs.length >= 2 && betCategory === 'Straight' ? 'Parlay' : betCategory,
+      opponentOdds: parsedOppOdds,
+      spread: spread !== '' ? Number(spread) : null,
+      total: total !== '' ? Number(total) : null,
+      overUnder: overUnder || null,
+      closingLine: parsedClose,
+      closingSpread: closingSpread !== '' ? Number(closingSpread) : null,
+      closingTotal: closingTotal !== '' ? Number(closingTotal) : null,
+      opponent: opponent.trim(),
+      gameDate,
+      player: player.trim(),
+      propTarget: propTarget.trim(),
+      tag: tag.trim(),
+      description: finalDescription,
+      legs: cleanLegs.length > 0 ? cleanLegs : undefined,
+    });
+  }
+
+  const inputCls = 'bj-input w-full';
+  const labelCls = 'block text-xs font-semibold text-muted mb-1';
+  const isSplitScan = mode === 'scan' && Boolean(scanImageUrl);
+
+  const formFields = (
+    <div className="space-y-4">
+      {error && (
+        <div className="text-xs px-3.5 py-2.5 rounded-xl bg-error-soft text-error">{error}</div>
+      )}
+
+      {/* Main row: Equipo/Evento + Liga + Tipo */}
+      <div className="rounded-2xl bg-paper-2/70 border border-rule p-4 space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Equipo / Selección</label>
+            <input
+              list="modal-team-list"
+              value={team}
+              onChange={(e) => setTeam(e.target.value)}
+              placeholder="Ej. Detroit Pistons o Parlay NBA"
+              className={inputCls}
+            />
+            <datalist id="modal-team-list">
+              {teamsForLeague.map((t) => (
+                <option key={t} value={t} />
+              ))}
+            </datalist>
+          </div>
+          <div>
+            <label className={labelCls}>League *</label>
+            <select
+              value={league}
+              onChange={(e) => setLeague(e.target.value)}
+              className={inputCls}
+            >
+              {refData.leagues.map((lg) => (
+                <option key={lg} value={lg}>
+                  {lg}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls}>Bet Type *</label>
+            <select
+              value={betType}
+              onChange={(e) => setBetType(e.target.value)}
+              className={inputCls}
+            >
+              {refData.betTypes.map((bt) => (
+                <option key={bt} value={bt}>
+                  {bt}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Categoría</label>
+            <select
+              value={betCategory}
+              onChange={(e) => setBetCategory(e.target.value)}
+              className={inputCls}
+            >
+              {refData.betCategories.map((bc) => (
+                <option key={bc} value={bc}>
+                  {bc}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="col-span-2 sm:col-span-1">
+            <label className={labelCls}>Odds (American) *</label>
+            <input
+              type="number"
+              step="1"
+              value={odds}
+              onChange={(e) => setOdds(e.target.value)}
+              placeholder="-110 o +205"
+              className={`${inputCls} num font-semibold`}
+              required
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Eventos / Selecciones (Parlay & Same Game Parlay) */}
+      {(legs.length > 0 || betCategory === 'Parlay' || betCategory === 'Teaser') ? (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-ink">
+                Selecciones ({legs.length})
+              </span>
+              {scanResult?.isSgp && (
+                <span className="px-2 py-0.5 rounded-pill text-[10px] font-semibold bg-accent-soft text-accent">
+                  Same Game Parlay
+                </span>
+              )}
+            </div>
+            <span className="text-[11px] text-muted">
+              Edita, agrega o quita patas del boleto
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {legs.map((leg, idx) => (
+              <div
+                key={idx}
+                className="rounded-2xl bg-paper-2/80 border border-rule p-3 space-y-2"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-accent-soft text-accent text-[11px] font-bold flex items-center justify-center shrink-0">
+                    {idx + 1}
+                  </span>
+                  <input
+                    value={leg.matchup}
+                    onChange={(e) =>
+                      setLegs((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, matchup: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    placeholder="Partido (ej. CHI Bulls @ ORL Magic)"
+                    className="bj-input flex-1 text-xs py-1.5"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setLegs((prev) => prev.filter((_, i) => i !== idx))}
+                    className="p-1.5 rounded-lg text-muted hover:text-error hover:bg-error-soft/60 cursor-pointer"
+                    aria-label="Eliminar selección"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_92px_108px] gap-2">
+                  <input
+                    value={leg.selection}
+                    onChange={(e) =>
+                      setLegs((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, selection: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    placeholder="Selección (ej. Franz Wagner - Puntos · Más de 22.5)"
+                    className="bj-input text-xs py-1.5 bg-accent-soft/30 border-accent/25 text-ink font-medium"
+                  />
+                  <input
+                    type="number"
+                    value={leg.odds ?? ''}
+                    onChange={(e) =>
+                      setLegs((prev) =>
+                        prev.map((item, i) =>
+                          i === idx
+                            ? { ...item, odds: e.target.value === '' ? null : Number(e.target.value) }
+                            : item,
+                        ),
+                      )
+                    }
+                    placeholder="Odds"
+                    className="bj-input num text-xs py-1.5 text-center font-semibold"
+                  />
+                  <select
+                    value={leg.result ?? 'Pending'}
+                    onChange={(e) =>
+                      setLegs((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, result: e.target.value as BetResult } : item,
+                        ),
+                      )
+                    }
+                    className="bj-input text-xs py-1.5"
+                  >
+                    <option value="Pending">Pendiente</option>
+                    <option value="Win">Ganada</option>
+                    <option value="Loss">Perdida</option>
+                    <option value="Push">Nula</option>
+                  </select>
+                </div>
+              </div>
+            ))}
+
+            <button
+              type="button"
+              onClick={() =>
+                setLegs((prev) => [
+                  ...prev,
+                  {
+                    matchup: prev[prev.length - 1]?.matchup ?? '',
+                    selection: '',
+                    odds: null,
+                    result: 'Pending',
+                  },
+                ])
+              }
+              className="w-full rounded-2xl border-2 border-dashed border-accent/35 hover:border-accent bg-accent-soft/20 hover:bg-accent-soft/40 px-4 py-2.5 flex items-center gap-3 text-left transition-colors cursor-pointer"
+            >
+              <span className="w-7 h-7 rounded-full bg-accent text-white flex items-center justify-center shrink-0">
+                <Plus className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <div>
+                <div className="text-xs font-bold text-ink">Añadir selección</div>
+                <div className="text-[11px] text-muted">
+                  ¿Faltó una pata del parlay o SGP? Agrégala manualmente
+                </div>
+              </div>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            setBetCategory('Parlay');
+            setLegs([{ matchup: team, selection: '', odds: null, result: 'Pending' }]);
+          }}
+          className="w-full rounded-2xl border border-dashed border-rule hover:border-accent/50 px-4 py-2 text-xs font-semibold text-muted hover:text-accent flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>¿Es un Parlay o Same Game Parlay? Añadir selecciones</span>
+        </button>
+      )}
+
+      {/* Importe & Fecha — BetJournal pill cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="rounded-2xl bg-paper-2/70 border border-rule px-4 py-3 flex items-center justify-between gap-3">
+          <label className="text-xs font-semibold text-ink shrink-0">Importe ($)</label>
+          <input
+            type="number"
+            step="0.01"
+            min="0.01"
+            value={betAmount}
+            onChange={(e) => setBetAmount(e.target.value)}
+            className="bj-input num font-bold text-right w-32"
+            required
+          />
+        </div>
+        <div className="rounded-2xl bg-paper-2/70 border border-rule px-4 py-3 flex items-center justify-between gap-3">
+          <label className="text-xs font-semibold text-ink shrink-0">Fecha</label>
+          <input
+            type="date"
+            value={betDate}
+            onChange={(e) => setBetDate(e.target.value)}
+            className="bj-input text-right w-40"
+            required
+          />
+        </div>
+      </div>
+
+      {/* Estado — BetJournal segmented pills */}
+      <div className="rounded-2xl bg-paper-2/70 border border-rule p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-ink">Estado</span>
+            {scanResult?.result && (
+              <span className="text-[11px] font-medium text-accent">del boleto</span>
+            )}
+          </div>
+          <span className="text-[11px] text-muted num">
+            To Win: <strong className="text-ink">{formatCurrency(previewToWin)}</strong> · Retorno:{' '}
+            <strong className="text-ink">{formatCurrency(previewReturn)}</strong>
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {RESULT_PILLS.map((pill) => {
+            const Icon = pill.icon;
+            const active = result === pill.value;
+            return (
+              <button
+                key={pill.value}
+                type="button"
+                onClick={() => setResult(pill.value)}
+                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  active
+                    ? pill.activeCls
+                    : 'bg-card text-muted border-rule hover:text-ink'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{pill.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Sportsbook + Mexican Quick Picker */}
+      <div className="rounded-2xl bg-paper-2/70 border border-rule p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-xs font-semibold text-ink">Casa de apuestas (Sportsbook) *</label>
+          <button
+            type="button"
+            onClick={() => setShowBookPicker((v) => !v)}
+            className="text-[11px] font-semibold text-accent hover:text-accent-hi cursor-pointer"
+          >
+            {showBookPicker ? 'Ocultar populares MX' : 'Populares en México'}
+          </button>
+        </div>
+        <input
+          list="modal-book-list"
+          value={sportsbook}
+          onChange={(e) => setSportsbook(e.target.value)}
+          placeholder="Ej. Bet365, Caliente, Novibet, Stake..."
+          className={inputCls}
+          required
+        />
+        <datalist id="modal-book-list">
+          {allSportsbookNames.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+
+        {showBookPicker && (
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {MEXICO_SPORTSBOOKS.map((book) => {
+              const active = sportsbook.toLowerCase() === book.toLowerCase();
+              return (
+                <button
+                  key={book}
+                  type="button"
+                  onClick={() => {
+                    setSportsbook(book);
+                    setShowBookPicker(false);
+                  }}
+                  className={`px-2.5 py-1 rounded-pill text-xs font-semibold border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-accent text-white border-accent'
+                      : 'bg-card text-ink-2 border-rule hover:border-accent/50'
+                  }`}
+                >
+                  {book}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Collapsible Detalles opcionales */}
+      <div className="rounded-2xl bg-paper-2/70 border border-rule overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowOptional((v) => !v)}
+          className="w-full px-4 py-3 flex items-center justify-between text-left cursor-pointer hover:bg-paper-2 transition-colors"
+        >
+          <div>
+            <div className="text-xs font-semibold text-ink">Detalles opcionales</div>
+            <div className="text-[11px] text-muted">
+              Tag, Closing Line (CLV {formatPct(previewClv, 1, true)}), Spread, Total, Props, Notas
+            </div>
+          </div>
+          {showOptional ? (
+            <ChevronUp className="w-4 h-4 text-muted" aria-hidden="true" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-muted" aria-hidden="true" />
+          )}
+        </button>
+
+        {showOptional && (
+          <div className="px-4 pb-4 pt-2 border-t border-rule grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div>
+              <label className={labelCls}>Tag</label>
+              <input
+                list="modal-tag-list"
+                value={tag}
+                onChange={(e) => setTag(e.target.value)}
+                placeholder="Ej. Jim, 2H"
+                className={inputCls}
+              />
+              <datalist id="modal-tag-list">
+                {refData.tags.map((tg) => (
+                  <option key={tg} value={tg} />
+                ))}
+              </datalist>
+            </div>
+            <div>
+              <label className={labelCls}>Game State</label>
+              <select
+                value={gameState}
+                onChange={(e) => setGameState(e.target.value)}
+                className={inputCls}
+              >
+                {refData.gameStates.map((gs) => (
+                  <option key={gs} value={gs}>
+                    {gs}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Closing Line</label>
+              <input
+                type="number"
+                value={closingLine}
+                onChange={(e) => setClosingLine(e.target.value)}
+                placeholder="-115"
+                className={`${inputCls} num`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Opponent Odds (Hold {formatPct(previewHold, 1)})</label>
+              <input
+                type="number"
+                value={opponentOdds}
+                onChange={(e) => setOpponentOdds(e.target.value)}
+                placeholder="-110"
+                className={`${inputCls} num`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Spread</label>
+              <input
+                type="number"
+                step="0.5"
+                value={spread}
+                onChange={(e) => setSpread(e.target.value)}
+                placeholder="-5.5"
+                className={`${inputCls} num`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Total</label>
+              <input
+                type="number"
+                step="0.5"
+                value={total}
+                onChange={(e) => setTotal(e.target.value)}
+                placeholder="223.5"
+                className={`${inputCls} num`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>O/U</label>
+              <select
+                value={overUnder}
+                onChange={(e) => setOverUnder(e.target.value as '' | 'Over' | 'Under')}
+                className={inputCls}
+              >
+                <option value="">Sin definir</option>
+                <option value="Over">Over</option>
+                <option value="Under">Under</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Closing Spread</label>
+              <input
+                type="number"
+                step="0.5"
+                value={closingSpread}
+                onChange={(e) => setClosingSpread(e.target.value)}
+                className={`${inputCls} num`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Closing Total</label>
+              <input
+                type="number"
+                step="0.5"
+                value={closingTotal}
+                onChange={(e) => setClosingTotal(e.target.value)}
+                className={`${inputCls} num`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Opponent</label>
+              <input
+                value={opponent}
+                onChange={(e) => setOpponent(e.target.value)}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Game Date</label>
+              <input
+                type="date"
+                value={gameDate}
+                onChange={(e) => setGameDate(e.target.value)}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Player</label>
+              <input
+                value={player}
+                onChange={(e) => setPlayer(e.target.value)}
+                placeholder="Ej. LeBron James"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Prop Target</label>
+              <input
+                value={propTarget}
+                onChange={(e) => setPropTarget(e.target.value)}
+                placeholder="Ej. Puntos"
+                className={inputCls}
+              />
+            </div>
+            <div className="col-span-2 sm:col-span-3">
+              <label className={labelCls}>Description / Notas</label>
+              <input
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Contexto o selecciones de la combinada"
+                className={inputCls}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center dusk-backdrop p-3 sm:p-5 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-label={initialBet ? 'Editar apuesta' : 'Añadir nueva apuesta'}
+    >
+      <div
+        className={`bj-card w-full my-auto shadow-2xl overflow-hidden flex flex-col max-h-[92vh] transition-all ${
+          isSplitScan ? 'max-w-5xl' : 'max-w-2xl'
+        }`}
+      >
+        {/* Top bar — BetJournal style */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 bj-row-divider bg-card shrink-0">
+          <h2 className="font-display text-lg font-bold text-ink">
+            {initialBet ? 'Editar apuesta' : 'Añadir nueva apuesta'}
+          </h2>
+
+          <div className="flex items-center gap-2">
+            {!initialBet && (
+              <div className="flex items-center bg-paper-2 p-1 rounded-pill border border-rule">
+                <button
+                  type="button"
+                  onClick={() => setMode('manual')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                    mode === 'manual' ? 'bg-card text-ink shadow-sm' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Manual</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('scan')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                    mode === 'scan'
+                      ? 'bg-accent text-white shadow-sm'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Escanear cupón</span>
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 rounded-full bg-paper-2 text-muted hover:text-ink hover:bg-paper-3 flex items-center justify-center cursor-pointer"
+              aria-label="Cerrar"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* Hidden file input shared by dropzone & Replace image */}
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/*"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void runOcr(file);
+            e.target.value = '';
+          }}
+          className="hidden"
+        />
+
+        {/* BODY */}
+        <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
+          <div className="overflow-y-auto flex-1 p-5">
+            {mode === 'scan' && !scanImageUrl ? (
+              /* Initial upload dropzone */
+              <div className="space-y-4">
+                <div
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const file = e.dataTransfer.files?.[0];
+                    if (file && file.type.startsWith('image/')) void runOcr(file);
+                  }}
+                  className="rounded-2xl border-2 border-dashed border-accent/40 bg-accent-soft/40 p-8 text-center space-y-4"
+                >
+                  <button
+                    type="button"
+                    onClick={() => imageInputRef.current?.click()}
+                    className="w-16 h-16 mx-auto rounded-full bg-accent text-white flex items-center justify-center shadow-md hover:bg-accent-hi transition-colors cursor-pointer"
+                    aria-label="Seleccionar captura"
+                  >
+                    <Upload className="w-7 h-7" aria-hidden="true" />
+                  </button>
+
+                  <div>
+                    <h3 className="font-display text-lg font-bold text-ink">
+                      Escanea tu cupón de apuesta
+                    </h3>
+                    <p className="text-xs text-muted mt-1">
+                      Sube una captura de Caliente, Novibet, Bet365, DraftKings o pégala directo con{' '}
+                      <kbd className="px-1.5 py-0.5 rounded bg-card border border-rule font-mono text-[11px]">
+                        Ctrl+V
+                      </kbd>
+                      .
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => imageInputRef.current?.click()}
+                    className="bj-btn-primary"
+                  >
+                    <Camera className="w-4 h-4" aria-hidden="true" />
+                    <span>Elegir captura</span>
+                  </button>
+                </div>
+
+                <div className="rounded-2xl bg-paper-2 border border-rule px-4 py-3 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
+                      <span className="font-semibold text-ink">
+                        {geminiKey
+                          ? 'IA Visión (Gemini 4) activa — lee íconos ✅/❌, deportes y cualquier casino'
+                          : 'Modo OCR local (Tesseract) — activa IA Visión gratis para leer ✅/❌'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowKeyInput((v) => !v)}
+                      className="inline-flex items-center gap-1 font-semibold text-accent hover:text-accent-hi cursor-pointer"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{geminiKey ? 'Cambiar API Key' : 'Activar IA Visión gratis'}</span>
+                    </button>
+                  </div>
+
+                  {showKeyInput && (
+                    <div className="pt-2 border-t border-rule space-y-2">
+                      <p className="text-[11px] text-muted">
+                        Obtén una API Key gratuita (\$0, sin tarjeta) en{' '}
+                        <a
+                          href="https://aistudio.google.com/apikey"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-accent underline font-medium"
+                        >
+                          aistudio.google.com/apikey
+                        </a>{' '}
+                        y pégala aquí (se guarda solo en tu navegador).
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="password"
+                          value={keyDraft}
+                          onChange={(e) => setKeyDraft(e.target.value)}
+                          placeholder="AIzaSy..."
+                          className="bj-input flex-1 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveGeminiKey}
+                          className="bj-btn-primary text-xs py-1.5"
+                        >
+                          Guardar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : isSplitScan ? (
+              /* BetJournal Split-Screen Review Layout */
+              <div className="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-5 items-start">
+                {/* Left pane: Slip preview + status card */}
+                <div className="space-y-3 lg:sticky lg:top-0">
+                  <div className="rounded-2xl bg-paper-2 border border-rule p-3">
+                    <img
+                      src={scanImageUrl ?? ''}
+                      alt="Captura del cupón"
+                      className="w-full max-h-[420px] rounded-xl object-contain bg-card"
+                    />
+                  </div>
+
+                  {/* Status pill card matching BetJournal */}
+                  <div className="rounded-2xl bg-paper-2 border border-rule px-4 py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {scanning ? (
+                        <Loader2
+                          className="w-6 h-6 text-accent animate-spin shrink-0"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <CheckCircle2
+                          className="w-6 h-6 text-accent shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-ink truncate">
+                          {scanning
+                            ? scanEngine === 'gemini'
+                              ? 'Analizando con IA Visión...'
+                              : 'Leyendo boleto (OCR local)...'
+                            : 'Listo para guardar'}
+                        </div>
+                        <div className="text-[11px] text-muted truncate">
+                          {scanning
+                            ? scanEngine === 'gemini'
+                              ? 'Leyendo íconos ✅/❌, selecciones y momios'
+                              : `Analizando imagen (${scanProgress}%)`
+                            : scanResult && scanResult.detectedFields.length > 0
+                              ? `${scanEngine === 'gemini' ? 'Gemini 4' : 'OCR local'} · ${scanResult.detectedFields.length} campos`
+                              : 'Revisa los detalles y guarda'}
+                        </div>
+                      </div>
+                    </div>
+                    {!scanning && (
+                      <button
+                        type="button"
+                        onClick={() => imageInputRef.current?.click()}
+                        className="text-xs font-semibold text-accent hover:text-accent-hi shrink-0 cursor-pointer"
+                      >
+                        Cambiar imagen
+                      </button>
+                    )}
+                  </div>
+
+                  {scanError && (
+                    <div className="text-xs px-3.5 py-2.5 rounded-xl bg-error-soft text-error">
+                      {scanError}
+                    </div>
+                  )}
+
+                  {scanResult && !scanning && (
+                    <details className="rounded-xl bg-paper-2 border border-rule px-3.5 py-2 text-xs text-muted">
+                      <summary className="cursor-pointer font-medium hover:text-ink">
+                        Ver texto crudo detectado
+                      </summary>
+                      <pre className="mt-2 p-2 rounded-lg bg-card border border-rule whitespace-pre-wrap max-h-28 overflow-y-auto font-mono text-[10px]">
+                        {scanResult.rawText.trim() || '(Sin texto legible)'}
+                      </pre>
+                    </details>
+                  )}
+                </div>
+
+                {/* Right pane: Skeleton while scanning, editable form once ready */}
+                <div>
+                  {scanning ? (
+                    <div className="space-y-4 animate-pulse">
+                      <div className="rounded-2xl bg-paper-2 border border-rule p-4 space-y-3">
+                        <div className="h-3 w-32 rounded bg-paper-3" />
+                        <div className="h-10 rounded-xl bg-paper-3" />
+                        <div className="grid grid-cols-3 gap-3">
+                          <div className="h-10 rounded-xl bg-paper-3" />
+                          <div className="h-10 rounded-xl bg-paper-3" />
+                          <div className="h-10 rounded-xl bg-paper-3" />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="h-14 rounded-2xl bg-paper-2 border border-rule" />
+                        <div className="h-14 rounded-2xl bg-paper-2 border border-rule" />
+                      </div>
+                      <div className="h-24 rounded-2xl bg-paper-2 border border-rule" />
+                      <div className="h-20 rounded-2xl bg-paper-2 border border-rule" />
+                    </div>
+                  ) : (
+                    formFields
+                  )}
+                </div>
+              </div>
+            ) : (
+              /* Manual mode */
+              formFields
+            )}
+          </div>
+
+          {/* Sticky Footer */}
+          {(mode === 'manual' || isSplitScan) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-rule bg-card shrink-0">
+              <span className="text-xs text-muted">
+                {scanning
+                  ? 'Leyendo tu boleto...'
+                  : isSplitScan
+                    ? 'Todo lo que leemos es editable. Verifica que coincida con tu boleto.'
+                    : 'Los cálculos de To Win, ROI y CLV son idénticos al Excel.'}
+              </span>
+              <div className="flex items-center gap-2.5 ml-auto">
+                <button type="button" onClick={onClose} className="bj-btn-secondary">
+                  Cancelar
+                </button>
+                <button type="submit" disabled={scanning} className="bj-btn-primary">
+                  {initialBet ? 'Guardar cambios' : 'Guardar apuesta'}
+                </button>
+              </div>
+            </div>
+          )}
+        </form>
+      </div>
+    </div>
+  );
+}

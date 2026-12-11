@@ -1,0 +1,16 @@
+# Dependencies & build
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Local caches & temporary files
+.hallmark/
+*.traineddata
+.DS_Store
+Thumbs.db
+*.log
