@@ -1,0 +1,18 @@
+{
+  "name": "BetTracker — Diario de Apuestas",
+  "short_name": "BetTracker",
+  "description": "Registra tus apuestas con IA Visión, sigue tu bankroll y analiza ROI, CLV y calendario de ganancias.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fffcf2",
+  "theme_color": "#04202b",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

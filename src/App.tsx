@@ -491,7 +491,7 @@ export default function App() {
       </main>
 
       {/* Mobile Floating Bottom Bar (BetJournal-style quick access) */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-card/95 backdrop-blur-md border-t border-rule px-4 py-2 flex items-center justify-around">
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-card/95 backdrop-blur-md border-t border-rule px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around">
         <button
           type="button"
           onClick={() => setActiveTab('summary')}

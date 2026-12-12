@@ -868,13 +868,13 @@ export function BetModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bj-backdrop p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bj-backdrop p-0 sm:p-5 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={initialBet ? 'Editar apuesta' : 'Añadir nueva apuesta'}
     >
       <div
-        className={`bj-card w-full my-auto shadow-2xl overflow-hidden flex flex-col max-h-[92vh] transition-all ${
+        className={`bj-card w-full sm:my-auto shadow-2xl overflow-hidden flex flex-col max-h-[96vh] sm:max-h-[92vh] rounded-b-none sm:rounded-2xl transition-all ${
           isSplitScan ? 'max-w-5xl' : 'max-w-2xl'
         }`}
       >
