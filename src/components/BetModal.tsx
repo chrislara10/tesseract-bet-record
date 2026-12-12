@@ -874,12 +874,12 @@ export function BetModal({
       aria-label={initialBet ? 'Editar apuesta' : 'Añadir nueva apuesta'}
     >
       <div
-        className={`bj-card w-full sm:my-auto shadow-2xl overflow-hidden flex flex-col max-h-[96vh] sm:max-h-[92vh] rounded-b-none sm:rounded-2xl transition-all ${
+        className={`bj-card-solid w-full sm:my-auto overflow-hidden flex flex-col max-h-[96vh] sm:max-h-[92vh] rounded-b-none sm:rounded-3xl transition-all nb-animate-in ${
           isSplitScan ? 'max-w-5xl' : 'max-w-2xl'
         }`}
       >
-        {/* Top bar — BetJournal style */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 bj-row-divider bg-card shrink-0">
+        {/* Top bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 bj-row-divider bg-[#111f38]/80 shrink-0">
           <h2 className="font-display text-lg font-bold text-ink">
             {initialBet ? 'Editar apuesta' : 'Añadir nueva apuesta'}
           </h2>
@@ -1213,7 +1213,7 @@ export function BetModal({
 
           {/* Sticky Footer */}
           {(mode === 'manual' || isSplitScan) && (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-rule bg-card shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-rule bg-[#111f38]/80 shrink-0">
               <span className="text-xs text-muted">
                 {scanning
                   ? 'Leyendo tu boleto...'

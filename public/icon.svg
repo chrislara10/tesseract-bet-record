@@ -1,14 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#04202b" />
-  <rect x="20" y="20" width="472" height="472" rx="96" fill="none" stroke="#15a3a1" stroke-opacity="0.35" stroke-width="8" />
+  <defs>
+    <linearGradient id="nbGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0052cc" />
+      <stop offset="100%" stop-color="#6554c0" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#nbGrad)" />
+  <rect x="20" y="20" width="472" height="472" rx="96" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="8" />
   <text
     x="256"
     y="314"
     text-anchor="middle"
-    font-family="system-ui, -apple-system, sans-serif"
-    font-weight="800"
+    font-family="Space Grotesk, system-ui, -apple-system, sans-serif"
+    font-weight="700"
     font-size="210"
     letter-spacing="-6"
-    fill="#2fd4c9"
+    fill="#ffffff"
   >BT</text>
 </svg>

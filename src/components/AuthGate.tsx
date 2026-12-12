@@ -63,15 +63,23 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
   }
 
   return (
-    <div className="min-h-screen bg-paper flex items-center justify-center p-4">
-      <div className="bj-card w-full max-w-md p-7 space-y-6 shadow-xl">
+    <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -top-32 -left-32 w-[440px] h-[440px] rounded-full bg-[#0052cc]/22 blur-[110px] nb-orb-float"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -bottom-32 -right-32 w-[400px] h-[400px] rounded-full bg-[#6554c0]/22 blur-[110px] nb-orb-float"
+      />
+      <div className="relative z-10 bj-card-solid w-full max-w-md p-7 space-y-6 nb-animate-in">
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-pill bg-accent-soft text-accent text-xs font-semibold">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-pill bg-accent-soft border border-accent/40 text-accent-hi text-xs font-semibold">
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Diario privado por usuario</span>
+            <span>Seguridad bancaria · Diario privado</span>
           </div>
           <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
-            Bet<span className="font-serif italic font-normal text-accent">Tracker</span>
+            Bet<span className="nb-gradient-text">Tracker</span>
           </h1>
           <p className="text-sm text-muted">
             Registra tus apuestas con IA Visión y controla tu bankroll. Nadie más puede ver tus registros.

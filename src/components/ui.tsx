@@ -157,21 +157,21 @@ export function SignedPct({
 }
 
 export const TOOLTIP_STYLE = {
-  backgroundColor: '#04202b',
-  border: '1px solid #12414d',
+  backgroundColor: '#0e1b31',
+  border: '1px solid rgba(255, 255, 255, 0.14)',
   borderRadius: '12px',
-  color: '#f4fbfa',
+  color: '#ffffff',
   fontSize: '0.8125rem',
-  boxShadow: '0 8px 24px rgba(4,32,43,0.35)',
+  boxShadow: '0 12px 32px rgba(0, 0, 0, 0.5)',
 };
 
 export const CHART_COLORS = [
-  '#15a3a1',
-  '#6d28d9',
-  '#1e8e4e',
-  '#f59e0b',
-  '#c4452f',
-  '#0f7d7b',
-  '#2563eb',
-  '#6f665a',
+  '#0066ff',
+  '#6554c0',
+  '#36b37e',
+  '#ffab00',
+  '#ff5630',
+  '#4c9aff',
+  '#00b8d9',
+  '#a3b3c9',
 ];

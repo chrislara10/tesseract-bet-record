@@ -1,52 +1,52 @@
 @import "tailwindcss";
 
 @theme static {
-  /* BetJournal-inspired Editorial Paper + Teal-Obsidian Tokens */
-  --color-paper: #fffcf2;
-  --color-paper-2: #f5f3ec;
-  --color-paper-3: #efeadd;
-  --color-card: #fcfbf7;
-  --color-rule: #e9e3d4;
-  --color-ink: #221d17;
-  --color-ink-2: #4a4238;
-  --color-muted: #6f665a;
-  --color-faint: #9a9081;
+  /* Digital Banking (NexBank) Dark Glass + Cobalt/Violet Token System */
+  --color-paper: #0a1628;
+  --color-paper-2: #111f38;
+  --color-paper-3: #182a4a;
+  --color-card: rgba(255, 255, 255, 0.06);
+  --color-rule: rgba(255, 255, 255, 0.11);
+  --color-ink: #ffffff;
+  --color-ink-2: #d6e0f0;
+  --color-muted: #a3b3c9;
+  --color-faint: #6b7d99;
 
-  /* Teal brand & glowing dark showcase */
-  --color-accent: #15a3a1;
-  --color-accent-hi: #0f7d7b;
+  /* Cobalt Primary + Royal Violet Accent */
+  --color-accent: #0066ff;
+  --color-accent-hi: #4c9aff;
   --color-accent-ink: #ffffff;
-  --color-accent-soft: #e9f5f2;
-  --color-accent-2: #b87914;
-  --color-glow: #2fd4c9;
-  --color-obsidian: #04202b;
-  --color-obsidian-2: #072b36;
-  --color-obsidian-edge: #12414d;
+  --color-accent-soft: rgba(0, 82, 204, 0.22);
+  --color-accent-2: #6554c0;
+  --color-glow: #4c9aff;
+  --color-obsidian: #071020;
+  --color-obsidian-2: #0f1d32;
+  --color-obsidian-edge: rgba(255, 255, 255, 0.12);
 
   /* Semantic */
-  --color-success: #1e8e4e;
-  --color-success-soft: #e9f5f2;
-  --color-error: #c4452f;
-  --color-error-soft: #f1ddd5;
-  --color-pending: #b87914;
-  --color-pending-soft: #fef3c7;
+  --color-success: #36b37e;
+  --color-success-soft: rgba(54, 179, 126, 0.16);
+  --color-error: #ff5630;
+  --color-error-soft: rgba(255, 86, 48, 0.16);
+  --color-pending: #ffab00;
+  --color-pending-soft: rgba(255, 171, 0, 0.16);
 
   /* Typography */
-  --font-display: 'Bricolage Grotesque', 'Schibsted Grotesk', system-ui, sans-serif;
-  --font-body: 'Schibsted Grotesk', system-ui, -apple-system, sans-serif;
-  --font-serif: 'Instrument Serif', Georgia, serif;
+  --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Space Grotesk', system-ui, sans-serif;
   --font-mono: 'Space Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Radii & Shadows */
-  --radius-card: 16px;
+  --radius-card: 20px;
   --radius-inner: 12px;
   --radius-pill: 999px;
-  --shadow-sm: 0 1px 2px rgba(34, 29, 23, 0.06), 0 2px 6px rgba(34, 29, 23, 0.04);
-  --shadow-card: 0 4px 10px rgba(34, 29, 23, 0.06), 0 18px 40px -20px rgba(34, 29, 23, 0.16);
+  --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.24);
+  --shadow-card: 0 12px 36px -8px rgba(0, 0, 0, 0.45);
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 *,
@@ -59,14 +59,28 @@ html,
 body {
   overflow-x: clip;
   margin: 0;
-  background-color: var(--color-paper);
+  min-height: 100%;
+  background: linear-gradient(135deg, #0a1628 0%, #0f1d32 100%);
+  background-attachment: fixed;
   color: var(--color-ink);
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
 }
 
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+}
+
+select option {
+  background-color: #0f1d32;
+  color: #ffffff;
+}
+
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-hi);
   outline-offset: 2px;
 }
 
@@ -75,163 +89,257 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Keyframes (Digital Banking motion) */
+@keyframes nb-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nb-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-16px);
+  }
+}
+
+@keyframes nb-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 28px rgba(0, 82, 204, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 48px rgba(101, 84, 192, 0.45);
+  }
+}
+
+.nb-animate-in {
+  animation: nb-fade-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nb-orb-float {
+  animation: nb-float 9s ease-in-out infinite;
+}
+
+.nb-gradient-text {
+  background: linear-gradient(135deg, #4c9aff 0%, #998dd9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Signature NexBank Account Balance Card */
+.nb-account-card {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #0052cc 0%, #6554c0 100%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 24px;
+  color: #ffffff;
+  box-shadow: 0 18px 48px -12px rgba(0, 82, 204, 0.48);
+  animation: nb-glow 6s ease-in-out infinite;
+}
+
+.nb-account-card::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  right: -30%;
+  width: 90%;
+  height: 140%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.16) 0%, transparent 68%);
+  pointer-events: none;
+}
+
+/* Glass Card */
 .bj-card {
   background: var(--color-card);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-sm);
+  transition: background-color 240ms ease, border-color 240ms ease, box-shadow 240ms ease;
+}
+
+.bj-card-solid {
+  background: #0e1b31;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 24px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
 }
 
 .bj-obsidian {
-  background:
-    radial-gradient(ellipse 60% 80% at 85% 15%, rgba(47, 212, 201, 0.16), transparent 65%),
-    radial-gradient(ellipse 50% 60% at 10% 90%, rgba(21, 163, 161, 0.14), transparent 65%),
-    var(--color-obsidian);
-  border: 1px solid var(--color-obsidian-edge);
+  background: linear-gradient(135deg, rgba(0, 82, 204, 0.22) 0%, rgba(101, 84, 192, 0.22) 100%);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 20px;
-  box-shadow: 0 12px 32px -12px rgba(4, 32, 43, 0.45);
-  color: #f4fbfa;
+  box-shadow: 0 0 50px rgba(0, 82, 204, 0.25);
+  color: #ffffff;
 }
 
 .bj-obsidian-tile {
-  background: rgba(7, 43, 54, 0.72);
-  border: 1px solid rgba(47, 212, 201, 0.24);
+  background: rgba(10, 22, 40, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 14px;
-  box-shadow: inset 0 1px 0 rgba(47, 212, 201, 0.15);
 }
 
+/* Primary Button — NexBank Cobalt Gradient + Glow + Lift */
 .bj-btn-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
   min-height: 40px;
-  padding: 0 16px;
+  padding: 0 18px;
   border: 0;
   border-radius: 12px;
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
+  background: linear-gradient(135deg, #0052cc 0%, #0066ff 100%);
+  color: #ffffff;
   font-weight: 600;
   font-size: 0.875rem;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(21, 163, 161, 0.28);
-  transition: background-color 140ms ease, transform 120ms ease;
+  box-shadow: 0 4px 14px rgba(0, 82, 204, 0.44);
+  transition: transform 220ms ease, box-shadow 220ms ease, filter 220ms ease;
 }
 
 .bj-btn-primary:hover:not(:disabled) {
-  background: var(--color-accent-hi);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 82, 204, 0.58);
+  filter: brightness(1.06);
 }
 
 .bj-btn-primary:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: translateY(0);
 }
 
 .bj-btn-primary:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
+/* Secondary Glass Button */
 .bj-btn-secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
   min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--color-rule);
+  padding: 0 15px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 12px;
-  background: var(--color-card);
-  color: var(--color-ink);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
   font-weight: 600;
   font-size: 0.875rem;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color 220ms ease, border-color 220ms ease, transform 220ms ease;
 }
 
 .bj-btn-secondary:hover:not(:disabled) {
-  background: var(--color-paper-2);
-  border-color: var(--color-faint);
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.34);
+  transform: translateY(-1px);
 }
 
 .bj-btn-secondary:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
+/* Dark Glass Form Input */
 .bj-input {
   min-height: 38px;
   padding: 0 12px;
-  border: 1px solid var(--color-rule);
-  border-radius: 10px;
-  background: #ffffff;
-  color: var(--color-ink);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
   font-size: 0.875rem;
   line-height: 1.4;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.bj-input::placeholder {
+  color: var(--color-faint);
 }
 
 .bj-input:hover:not(:disabled) {
-  border-color: var(--color-faint);
+  border-color: rgba(255, 255, 255, 0.26);
 }
 
 .bj-input:focus {
   outline: none;
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px rgba(21, 163, 161, 0.16);
+  border-color: #0066ff;
+  background: rgba(255, 255, 255, 0.10);
+  box-shadow: 0 0 0 4px rgba(0, 82, 204, 0.28);
 }
 
 .bj-input:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
+/* Filter / Sportsbook Chips */
 .bj-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--color-rule);
+  padding: 0 13px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 999px;
-  background: var(--color-card);
+  background: rgba(255, 255, 255, 0.05);
   color: var(--color-muted);
   font-size: 0.8125rem;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease, transform 200ms ease;
 }
 
 .bj-chip:hover {
-  color: var(--color-ink);
-  border-color: var(--color-faint);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.28);
+  transform: translateY(-1px);
 }
 
 .bj-chip[data-active="true"] {
-  background: var(--color-accent-soft);
-  border-color: var(--color-accent);
-  color: var(--color-accent-hi);
+  background: linear-gradient(135deg, rgba(0, 82, 204, 0.38) 0%, rgba(101, 84, 192, 0.38) 100%);
+  border-color: #4c9aff;
+  color: #ffffff;
   font-weight: 600;
 }
 
 .bj-row-divider {
-  border-bottom: 1px solid var(--color-paper-3);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .bj-backdrop {
-  background: rgba(4, 32, 43, 0.58);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  background: rgba(5, 11, 22, 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

@@ -232,18 +232,28 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-paper text-ink pb-20 lg:pb-8">
-      {/* BetJournal-inspired Sticky Warm Cream Top Bar */}
-      <header className="sticky top-0 z-30 bg-paper/95 backdrop-blur-sm border-b border-rule">
+    <div className="relative min-h-screen flex flex-col text-ink pb-20 lg:pb-8">
+      {/* Ambient Digital Banking Glow Orbs */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -top-32 -left-32 w-[460px] h-[460px] rounded-full bg-[#0052cc]/20 blur-[110px] nb-orb-float"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed bottom-0 -right-24 w-[380px] h-[380px] rounded-full bg-[#6554c0]/20 blur-[110px] nb-orb-float"
+      />
+
+      {/* Digital Banking Frosted Sticky Top Bar */}
+      <header className="sticky top-0 z-30 bg-[#0a1628]/88 backdrop-blur-xl border-b border-rule">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           {/* Brand */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-obsidian text-glow flex items-center justify-center font-display font-bold text-sm shadow-sm">
-              BJ
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0052cc] to-[#6554c0] text-white flex items-center justify-center font-display font-bold text-sm shadow-[0_4px_16px_rgba(0,82,204,0.45)]">
+              BT
             </div>
             <div className="leading-tight">
               <div className="font-display font-bold text-base tracking-tight text-ink">
-                Bet<span className="font-serif italic font-normal text-accent text-lg">Tracker</span>
+                Bet<span className="nb-gradient-text">Tracker</span>
               </div>
               <div className="num text-[11px] font-bold text-success">
                 {formatCurrency(bankrollSummary.currentTotal)}
@@ -302,7 +312,7 @@ export default function App() {
                 <span className="hidden sm:inline">Datos</span>
               </button>
               {menuOpen && (
-                <div className="bj-card absolute right-0 mt-2 w-60 py-1.5 text-sm z-40 shadow-lg">
+                <div className="bj-card-solid absolute right-0 mt-2 w-60 py-1.5 text-sm z-40">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
@@ -450,7 +460,10 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6">
+      <main
+        key={activeTab}
+        className="relative z-10 flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6 nb-animate-in"
+      >
         {activeTab === 'summary' && (
           <SummaryView
             bets={computedBets}
@@ -490,19 +503,19 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Floating Bottom Bar (BetJournal-style quick access) */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-card/95 backdrop-blur-md border-t border-rule px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around">
+      {/* Mobile Floating Bottom Bar */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0a1628]/92 backdrop-blur-xl border-t border-rule px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around">
         <button
           type="button"
           onClick={() => setActiveTab('summary')}
-          className={`text-xs font-semibold px-3 py-1.5 rounded-lg ${activeTab === 'summary' ? 'text-accent' : 'text-muted'}`}
+          className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors ${activeTab === 'summary' ? 'text-accent-hi' : 'text-muted'}`}
         >
           Inicio
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('betlog')}
-          className={`text-xs font-semibold px-3 py-1.5 rounded-lg ${activeTab === 'betlog' ? 'text-accent' : 'text-muted'}`}
+          className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors ${activeTab === 'betlog' ? 'text-accent-hi' : 'text-muted'}`}
         >
           Apuestas
         </button>
@@ -510,21 +523,21 @@ export default function App() {
           type="button"
           onClick={() => openNewBet('scan')}
           aria-label="Escanear captura de apuesta"
-          className="w-12 h-12 -mt-5 rounded-full bg-accent text-white flex items-center justify-center shadow-lg border-4 border-paper"
+          className="w-12 h-12 -mt-5 rounded-full bg-gradient-to-br from-[#0052cc] to-[#0066ff] text-white flex items-center justify-center shadow-[0_6px_22px_rgba(0,82,204,0.6)] border-4 border-[#0a1628]"
         >
           <Camera className="w-5 h-5" aria-hidden="true" />
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('bankroll')}
-          className={`text-xs font-semibold px-3 py-1.5 rounded-lg ${activeTab === 'bankroll' ? 'text-accent' : 'text-muted'}`}
+          className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors ${activeTab === 'bankroll' ? 'text-accent-hi' : 'text-muted'}`}
         >
           Bankroll
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('ref')}
-          className={`text-xs font-semibold px-3 py-1.5 rounded-lg ${activeTab === 'ref' ? 'text-accent' : 'text-muted'}`}
+          className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors ${activeTab === 'ref' ? 'text-accent-hi' : 'text-muted'}`}
         >
           Casas
         </button>

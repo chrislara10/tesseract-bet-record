@@ -248,41 +248,41 @@ export function SummaryView({ bets, refData, onOpenScan }: SummaryViewProps) {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         {/* Left Column: Balance Card + 3-Tab Acumulado / Diario / Calendario */}
         <div className="xl:col-span-7 space-y-6">
-          {/* Saldo / Beneficio / ROI Hero Card */}
-          <div className="bj-card p-5 sm:p-6">
-            <div className="grid grid-cols-3 gap-4 items-center">
-              <div className="border-r border-rule pr-3">
-                <div className="text-[11px] font-semibold text-muted">SALDO</div>
-                <div className="num text-xl sm:text-2xl font-bold text-ink mt-1">
+          {/* Signature Digital Banking Gradient Account Balance Card */}
+          <div className="nb-account-card p-5 sm:p-6">
+            <div className="relative z-10 grid grid-cols-3 gap-4 items-center">
+              <div className="border-r border-white/20 pr-3">
+                <div className="text-[11px] font-semibold tracking-wider text-white/75">SALDO TOTAL</div>
+                <div className="num text-xl sm:text-2xl font-bold text-white mt-1">
                   {formatCurrency(bankroll.currentTotal)}
                 </div>
-                <div className="num text-[11px] text-faint mt-0.5">
+                <div className="num text-[11px] text-white/70 mt-0.5">
                   desde {formatCurrency(bankroll.startingTotal)}
                 </div>
               </div>
-              <div className="border-r border-rule pr-3">
-                <div className="text-[11px] font-semibold text-muted">BENEFICIO</div>
+              <div className="border-r border-white/20 pr-3">
+                <div className="text-[11px] font-semibold tracking-wider text-white/75">BENEFICIO</div>
                 <div
                   className={`num text-xl sm:text-2xl font-bold mt-1 ${
-                    netProfit >= 0 ? 'text-success' : 'text-error'
+                    netProfit >= 0 ? 'text-[#79f2c0]' : 'text-[#ffbdad]'
                   }`}
                 >
                   {formatCurrency(netProfit, true)}
                 </div>
-                <div className="num text-[11px] text-faint mt-0.5">
+                <div className="num text-[11px] text-white/70 mt-0.5">
                   {summary.total.totalBets} apuestas
                 </div>
               </div>
               <div>
-                <div className="text-[11px] font-semibold text-muted">ROI / CLV</div>
+                <div className="text-[11px] font-semibold tracking-wider text-white/75">ROI / CLV</div>
                 <div
                   className={`num text-xl sm:text-2xl font-bold mt-1 ${
-                    (summary.total.roi ?? 0) >= 0 ? 'text-success' : 'text-error'
+                    (summary.total.roi ?? 0) >= 0 ? 'text-[#79f2c0]' : 'text-[#ffbdad]'
                   }`}
                 >
                   {formatPct(summary.total.roi, 1, true)}
                 </div>
-                <div className="num text-[11px] text-muted mt-0.5">
+                <div className="num text-[11px] text-white/75 mt-0.5">
                   CLV {formatPct(summary.total.clv, 2, true)}
                 </div>
               </div>
