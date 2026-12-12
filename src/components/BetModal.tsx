@@ -31,6 +31,7 @@ import {
   scanBetSlipWithGemini,
   setGeminiApiKey,
 } from '../lib/geminiScanner';
+import { getPreferredSportsbook, setPreferredSportsbook } from '../lib/storage';
 
 interface BetModalProps {
   refData: RefData;
@@ -82,11 +83,28 @@ export function BetModal({
   const today = new Date().toISOString().slice(0, 10);
   const [mode, setMode] = useState<'manual' | 'scan'>(initialBet ? 'manual' : initialMode);
 
-  // Form fields
+  // Form fields — default to the user's preferred/primary sportsbook first
   const [betDate, setBetDate] = useState(initialBet?.betDate ?? today);
-  const [sportsbook, setSportsbook] = useState(
-    initialBet?.sportsbook ?? refData.sportsbooks[0]?.name ?? 'Caliente',
-  );
+  const preferredBook = useMemo(() => {
+    const saved = getPreferredSportsbook();
+    if (saved) {
+      const match = refData.sportsbooks.find(
+        (s) => s.name.toLowerCase() === saved.toLowerCase(),
+      );
+      if (match) return match.name;
+    }
+    return refData.sportsbooks[0]?.name ?? saved ?? 'Caliente';
+  }, [refData.sportsbooks]);
+
+  const orderedUserBooks = useMemo(() => {
+    const names = refData.sportsbooks.map((s) => s.name);
+    if (!preferredBook) return names;
+    const idx = names.findIndex((n) => n.toLowerCase() === preferredBook.toLowerCase());
+    if (idx <= 0) return names;
+    return [names[idx], ...names.slice(0, idx), ...names.slice(idx + 1)];
+  }, [refData.sportsbooks, preferredBook]);
+
+  const [sportsbook, setSportsbook] = useState(initialBet?.sportsbook ?? preferredBook);
   const [league, setLeague] = useState(initialBet?.league ?? refData.leagues[0] ?? 'NBA');
   const [betType, setBetType] = useState(initialBet?.betType ?? refData.betTypes[0] ?? 'Moneyline');
   const [team, setTeam] = useState(initialBet?.team ?? '');
@@ -317,10 +335,13 @@ export function BetModal({
     const finalDescription =
       description.trim() || (cleanLegs.length > 0 ? formatLegsSummary(cleanLegs) : '');
 
+    const cleanSportsbook = sportsbook.trim();
+    setPreferredSportsbook(cleanSportsbook);
+
     onSave({
       id: initialBet?.id ?? `bet-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       betDate,
-      sportsbook: sportsbook.trim(),
+      sportsbook: cleanSportsbook,
       league,
       betType,
       team: team.trim(),
@@ -355,6 +376,88 @@ export function BetModal({
       {error && (
         <div className="text-xs px-3.5 py-2.5 rounded-xl bg-error-soft text-error">{error}</div>
       )}
+
+      {/* 1. Sportsbook Selector — ALWAYS first choice; shows user's books as 1-click pills */}
+      <div className="rounded-2xl bg-paper-2/70 border border-rule p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <label className="text-xs font-semibold text-ink">
+              Casa de apuestas (Sportsbook) *
+            </label>
+            {orderedUserBooks.length > 1 && (
+              <p className="text-[11px] text-muted">
+                Tienes {orderedUserBooks.length} casas — elige a cuál cargar esta apuesta
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowBookPicker((v) => !v)}
+            className="text-[11px] font-semibold text-accent-hi hover:underline cursor-pointer"
+          >
+            {showBookPicker ? 'Ocultar otras casas' : '+ Otra casa / Populares MX'}
+          </button>
+        </div>
+
+        {orderedUserBooks.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {orderedUserBooks.map((book, idx) => {
+              const active = sportsbook.toLowerCase() === book.toLowerCase();
+              return (
+                <button
+                  key={book}
+                  type="button"
+                  data-active={active}
+                  onClick={() => setSportsbook(book)}
+                  className="bj-chip"
+                >
+                  <span>{book}</span>
+                  {idx === 0 && (
+                    <span className="text-[10px] opacity-75">★</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {(showBookPicker || orderedUserBooks.length === 0) && (
+          <div className="space-y-2 pt-2 border-t border-rule">
+            <input
+              list="modal-book-list"
+              value={sportsbook}
+              onChange={(e) => setSportsbook(e.target.value)}
+              placeholder="Escribe otra casa (ej. Bet365, Caliente, Novibet, Stake...)"
+              className={inputCls}
+              required
+            />
+            <datalist id="modal-book-list">
+              {allSportsbookNames.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+            <div className="flex flex-wrap gap-1.5">
+              {MEXICO_SPORTSBOOKS.map((book) => {
+                const active = sportsbook.toLowerCase() === book.toLowerCase();
+                return (
+                  <button
+                    key={book}
+                    type="button"
+                    data-active={active}
+                    onClick={() => {
+                      setSportsbook(book);
+                      setShowBookPicker(false);
+                    }}
+                    className="bj-chip text-xs"
+                  >
+                    {book}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Main row: Equipo/Evento + Liga + Tipo */}
       <div className="rounded-2xl bg-paper-2/70 border border-rule p-4 space-y-3">
@@ -637,58 +740,6 @@ export function BetModal({
             );
           })}
         </div>
-      </div>
-
-      {/* Sportsbook + Mexican Quick Picker */}
-      <div className="rounded-2xl bg-paper-2/70 border border-rule p-3.5 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <label className="text-xs font-semibold text-ink">Casa de apuestas (Sportsbook) *</label>
-          <button
-            type="button"
-            onClick={() => setShowBookPicker((v) => !v)}
-            className="text-[11px] font-semibold text-accent hover:text-accent-hi cursor-pointer"
-          >
-            {showBookPicker ? 'Ocultar populares MX' : 'Populares en México'}
-          </button>
-        </div>
-        <input
-          list="modal-book-list"
-          value={sportsbook}
-          onChange={(e) => setSportsbook(e.target.value)}
-          placeholder="Ej. Bet365, Caliente, Novibet, Stake..."
-          className={inputCls}
-          required
-        />
-        <datalist id="modal-book-list">
-          {allSportsbookNames.map((name) => (
-            <option key={name} value={name} />
-          ))}
-        </datalist>
-
-        {showBookPicker && (
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {MEXICO_SPORTSBOOKS.map((book) => {
-              const active = sportsbook.toLowerCase() === book.toLowerCase();
-              return (
-                <button
-                  key={book}
-                  type="button"
-                  onClick={() => {
-                    setSportsbook(book);
-                    setShowBookPicker(false);
-                  }}
-                  className={`px-2.5 py-1 rounded-pill text-xs font-semibold border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-accent text-white border-accent'
-                      : 'bg-card text-ink-2 border-rule hover:border-accent/50'
-                  }`}
-                >
-                  {book}
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
 
       {/* Collapsible Detalles opcionales */}

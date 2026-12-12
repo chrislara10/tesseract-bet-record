@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Star, Trash2 } from 'lucide-react';
 import type { RefData } from '../types/bet';
 import { formatCurrency } from '../lib/betMath';
 import { MEXICO_SPORTSBOOKS } from '../lib/ocrParser';
+import { getPreferredSportsbook, setPreferredSportsbook } from '../lib/storage';
 import { Panel } from '../components/ui';
 
 interface RefViewProps {
@@ -17,15 +18,35 @@ export function RefView({ refData, onChange }: RefViewProps) {
   const [newLeague, setNewLeague] = useState('');
   const [selectedLeague, setSelectedLeague] = useState(refData.leagues[0] ?? 'NBA');
   const [newTeam, setNewTeam] = useState('');
+  const [preferredBook, setPreferredBookState] = useState(
+    () => getPreferredSportsbook() || refData.sportsbooks[0]?.name || '',
+  );
+
+  function markPrimaryBook(name: string) {
+    setPreferredSportsbook(name);
+    setPreferredBookState(name);
+    const target = refData.sportsbooks.find(
+      (s) => s.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (target) {
+      const rest = refData.sportsbooks.filter(
+        (s) => s.name.toLowerCase() !== name.toLowerCase(),
+      );
+      onChange({ ...refData, sportsbooks: [target, ...rest] });
+    }
+  }
 
   function addBookByName(nameRaw: string, balanceVal: number) {
     const name = nameRaw.trim();
     if (!name || refData.sportsbooks.some((s) => s.name.toLowerCase() === name.toLowerCase())) {
       return;
     }
+    const nextList = [{ name, startingBalance: balanceVal }, ...refData.sportsbooks];
+    setPreferredSportsbook(name);
+    setPreferredBookState(name);
     onChange({
       ...refData,
-      sportsbooks: [...refData.sportsbooks, { name, startingBalance: balanceVal }],
+      sportsbooks: nextList,
     });
   }
 
@@ -200,32 +221,62 @@ export function RefView({ refData, onChange }: RefViewProps) {
                 </tr>
               </thead>
               <tbody>
-                {refData.sportsbooks.map((sb) => (
-                  <tr key={sb.name} className="bj-row-divider">
-                    <td className="py-2.5 font-semibold text-ink">{sb.name}</td>
-                    <td className="py-2.5 text-right">
-                      <input
-                        type="number"
-                        step="0.01"
-                        aria-label={`Balance inicial de ${sb.name}`}
-                        value={sb.startingBalance}
-                        onChange={(e) => updateBalance(sb.name, e.target.value)}
-                        className="bj-input num w-28 text-right"
-                      />
-                    </td>
-                    <td className="py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => removeSportsbook(sb.name)}
-                        className="p-1.5 rounded-pill text-muted hover:text-error hover:bg-error-soft/60 transition-colors cursor-pointer"
-                        title="Eliminar sportsbook"
-                        aria-label={`Eliminar ${sb.name}`}
-                      >
-                        <Trash2 className="w-4 h-4" aria-hidden="true" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {refData.sportsbooks.map((sb, idx) => {
+                  const isPrimary = preferredBook
+                    ? sb.name.toLowerCase() === preferredBook.toLowerCase()
+                    : idx === 0;
+                  return (
+                    <tr key={sb.name} className="bj-row-divider">
+                      <td className="py-2.5 font-semibold text-ink">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => markPrimaryBook(sb.name)}
+                            title={isPrimary ? 'Casa principal' : 'Marcar como casa principal'}
+                            className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                              isPrimary
+                                ? 'text-pending'
+                                : 'text-faint hover:text-pending'
+                            }`}
+                          >
+                            <Star
+                              className="w-4 h-4"
+                              fill={isPrimary ? 'currentColor' : 'none'}
+                              aria-hidden="true"
+                            />
+                          </button>
+                          <span>{sb.name}</span>
+                          {isPrimary && (
+                            <span className="px-2 py-0.5 rounded-pill text-[10px] font-semibold bg-accent-soft text-accent-hi">
+                              Principal
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-2.5 text-right">
+                        <input
+                          type="number"
+                          step="0.01"
+                          aria-label={`Balance inicial de ${sb.name}`}
+                          value={sb.startingBalance}
+                          onChange={(e) => updateBalance(sb.name, e.target.value)}
+                          className="bj-input num w-28 text-right"
+                        />
+                      </td>
+                      <td className="py-2.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => removeSportsbook(sb.name)}
+                          className="p-1.5 rounded-pill text-muted hover:text-error hover:bg-error-soft/60 transition-colors cursor-pointer"
+                          title="Eliminar sportsbook"
+                          aria-label={`Eliminar ${sb.name}`}
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

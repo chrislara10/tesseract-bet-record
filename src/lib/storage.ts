@@ -2,6 +2,24 @@ import seedData from '../data/seedData.json';
 import type { AppState } from '../types/bet';
 
 const STORAGE_KEY = 'sportsbookscout_bet_tracker_v1';
+const PREFERRED_BOOK_KEY = 'bettracker.preferred_sportsbook';
+
+export function getPreferredSportsbook(): string {
+  try {
+    return localStorage.getItem(PREFERRED_BOOK_KEY)?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setPreferredSportsbook(name: string): void {
+  try {
+    const clean = name.trim();
+    if (clean) localStorage.setItem(PREFERRED_BOOK_KEY, clean);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function getSeedState(): AppState {
   // Deep clone so mutations never touch the imported JSON module
