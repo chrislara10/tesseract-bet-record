@@ -189,6 +189,7 @@ export function BetModal({
     if (parsed.betAmount != null) setBetAmount(String(parsed.betAmount));
     if (parsed.odds != null) setOdds(String(parsed.odds));
     if (parsed.result) setResult(parsed.result);
+    if (parsed.betDate) setBetDate(parsed.betDate);
     if (parsed.spread != null) {
       setSpread(String(parsed.spread));
       setShowOptional(true);
@@ -201,15 +202,22 @@ export function BetModal({
       setOverUnder(parsed.overUnder);
       setShowOptional(true);
     }
-    if (parsed.legs.length > 0) {
-      setLegs(parsed.legs);
+    if (parsed.player) {
+      setPlayer(parsed.player);
+      setShowOptional(true);
     }
+    if (parsed.propTarget) {
+      setPropTarget(parsed.propTarget);
+      setShowOptional(true);
+    }
+    // Always replace legs cleanly (never keep stale legs or duplicate leg 1 on straight bets)
+    setLegs(parsed.legs.length >= 2 ? parsed.legs : []);
     if (parsed.description) {
       setDescription(parsed.description);
     }
   }
 
-  async function runOcr(file: File, overrideKey?: string) {
+  async function runOcr(file: File, overrideKey?: string, forceLocal = false) {
     setScanError('');
     setScanResult(null);
     setScanning(true);
@@ -220,7 +228,7 @@ export function BetModal({
 
     const activeKey = (overrideKey ?? geminiKey).trim();
 
-    if (activeKey) {
+    if (activeKey && !forceLocal) {
       setScanEngine('gemini');
       try {
         setScanProgress(45);
@@ -231,10 +239,10 @@ export function BetModal({
         setScanning(false);
         return;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Error con Gemini';
-        setScanError(
-          `Gemini no respondió (${msg.slice(0, 80)}). Usando OCR local como respaldo...`,
-        );
+        const msg = err instanceof Error ? err.message : 'Error desconocido con Gemini';
+        setScanError(`Error en Gemini 4 Vision: ${msg}`);
+        setScanning(false);
+        return;
       }
     }
 
@@ -352,7 +360,9 @@ export function BetModal({
       <div className="rounded-2xl bg-paper-2/70 border border-rule p-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="sm:col-span-2">
-            <label className={labelCls}>Equipo / Selección</label>
+            <label className={labelCls}>
+              {legs.length >= 2 ? 'Nombre de la combinada / SGP' : 'Equipo / Selección'}
+            </label>
             <input
               list="modal-team-list"
               value={team}
@@ -858,7 +868,7 @@ export function BetModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center dusk-backdrop p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bj-backdrop p-3 sm:p-5 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={initialBet ? 'Editar apuesta' : 'Añadir nueva apuesta'}
@@ -1085,10 +1095,78 @@ export function BetModal({
                   </div>
 
                   {scanError && (
-                    <div className="text-xs px-3.5 py-2.5 rounded-xl bg-error-soft text-error">
-                      {scanError}
+                    <div className="text-xs px-3.5 py-2.5 rounded-xl bg-error-soft text-error space-y-2">
+                      <div className="break-words">{scanError}</div>
+                      {lastFile && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {geminiKey && (
+                            <button
+                              type="button"
+                              onClick={() => void runOcr(lastFile, geminiKey, false)}
+                              className="px-2.5 py-1 rounded-lg bg-card border border-error/30 text-error font-semibold cursor-pointer"
+                            >
+                              Reintentar Gemini
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void runOcr(lastFile, '', true)}
+                            className="px-2.5 py-1 rounded-lg bg-card border border-rule text-ink font-semibold cursor-pointer"
+                          >
+                            Usar OCR local (Tesseract)
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
+
+                  {/* Always-available Gemini 4 Vision Key toggle in split screen */}
+                  <div className="rounded-xl bg-paper-2 border border-rule px-3.5 py-2.5 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                        <Sparkles className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                        <span>{geminiKey ? 'Gemini 4 Vision activo' : 'IA Visión inactiva'}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowKeyInput((v) => !v)}
+                        className="font-semibold text-accent hover:text-accent-hi cursor-pointer"
+                      >
+                        {geminiKey ? 'Cambiar Key' : 'Activar gratis'}
+                      </button>
+                    </div>
+                    {showKeyInput && (
+                      <div className="space-y-1.5 pt-1.5 border-t border-rule">
+                        <p className="text-[11px] text-muted">
+                          Key gratis en{' '}
+                          <a
+                            href="https://aistudio.google.com/apikey"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-accent underline"
+                          >
+                            aistudio.google.com/apikey
+                          </a>
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="password"
+                            value={keyDraft}
+                            onChange={(e) => setKeyDraft(e.target.value)}
+                            placeholder="AIzaSy..."
+                            className="bj-input flex-1 text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleSaveGeminiKey}
+                            className="bj-btn-primary text-xs py-1 px-3 min-h-[34px]"
+                          >
+                            Usar
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
                   {scanResult && !scanning && (
                     <details className="rounded-xl bg-paper-2 border border-rule px-3.5 py-2 text-xs text-muted">

@@ -12,6 +12,9 @@ export interface ParsedBetSlip {
   spread?: number | null;
   total?: number | null;
   overUnder?: 'Over' | 'Under' | null;
+  betDate?: string;
+  player?: string;
+  propTarget?: string;
   description?: string;
   legs: BetLeg[];
   isSgp?: boolean;
@@ -260,7 +263,15 @@ function extractLegs(text: string, allBooks: string[]): BetLeg[] {
   }
 
   flushPending();
-  return legs;
+  // Deduplicate identical legs so the first selection is never repeated
+  const seen = new Set<string>();
+  return legs.filter((leg) => {
+    const key = `${leg.matchup.toLowerCase()}|${leg.selection.toLowerCase()}`;
+    if (!leg.selection && !leg.matchup) return false;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**

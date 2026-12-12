@@ -44,95 +44,91 @@ async function fileToBase64(file: File): Promise<{ data: string; mimeType: strin
 }
 
 interface GeminiSlipResponse {
-  sportsbook?: string | null;
-  league?: string | null;
-  betType?: string | null;
-  betCategory?: 'Straight' | 'Parlay' | 'Teaser' | null;
-  isSgp?: boolean | null;
-  team?: string | null;
-  betAmount?: number | null;
-  odds?: number | null;
-  result?: BetResult | null;
-  betDate?: string | null;
-  spread?: number | null;
-  total?: number | null;
-  overUnder?: 'Over' | 'Under' | null;
-  player?: string | null;
-  propTarget?: string | null;
+  sportsbook?: string;
+  league?: string;
+  betType?: string;
+  betCategory?: 'Straight' | 'Parlay' | 'Teaser';
+  isSgp?: boolean;
+  team?: string;
+  betAmount?: number;
+  odds?: number;
+  result?: BetResult;
+  betDate?: string;
+  spread?: number;
+  total?: number;
+  overUnder?: 'Over' | 'Under';
+  player?: string;
+  propTarget?: string;
   legs?: Array<{
-    matchup?: string | null;
-    selection?: string | null;
-    odds?: number | null;
-    result?: BetResult | null;
-  }> | null;
+    matchup?: string;
+    selection?: string;
+    odds?: number;
+    result?: BetResult;
+  }>;
 }
 
+/**
+ * Standard JSON Schema (no OpenAPI `nullable: true`) compatible with Interactions API v1.
+ * Optional fields are simply omitted from `required`.
+ */
 const SLIP_JSON_SCHEMA = {
   type: 'object',
   properties: {
     sportsbook: {
       type: 'string',
-      nullable: true,
       description:
         'Sportsbook name if visible (e.g. Bet365, Caliente, Novibet, Betano, Stake, PlayDoIt, Draftea, Codere, DraftKings, FanDuel).',
     },
     league: {
       type: 'string',
-      nullable: true,
       description:
-        'Sport league inferred from teams, players, or sport ball icons (e.g. NBA, NFL, MLB, NHL, Soccer, NCAAB, NCAAF, UFC, Tennis).',
+        'League inferred from teams, players, or sport icons (NBA, NFL, MLB, NHL, Soccer, NCAAB, NCAAF, UFC, Tennis).',
     },
     betType: {
       type: 'string',
-      nullable: true,
-      description: 'One of: Moneyline, Spread, Total, Prop, Future.',
+      enum: ['Moneyline', 'Spread', 'Total', 'Prop', 'Future'],
     },
     betCategory: {
       type: 'string',
       enum: ['Straight', 'Parlay', 'Teaser'],
-      description:
-        'Parlay if 2+ selections / Apuesta Combinada / Creador de Apuestas / Same Game Parlay, otherwise Straight.',
     },
     isSgp: {
       type: 'boolean',
-      description: 'True if Same Game Parlay / Creador de Apuestas / Crear Apuesta (all legs in one game).',
+      description: 'True if Same Game Parlay / Creador de Apuestas / Crear Apuesta.',
     },
     team: {
       type: 'string',
-      nullable: true,
       description:
-        'Main team name for a straight bet, or concise summary title for a parlay/SGP (e.g. "CHI Bulls · DET Pistons · NO Pelicans +1" or "MIN Vikings (SGP · 2 sel.)").',
+        'Team name for a straight bet, or concise summary title for a parlay/SGP (e.g. "CHI Bulls · DET Pistons · NO Pelicans +1" or "MIN Vikings (SGP · 2 sel.)").',
     },
     betAmount: {
       type: 'number',
-      nullable: true,
-      description: 'Stake / wager amount risked (NOT payout or to-win).',
+      description: 'Stake / wager risked ("Importe", "Importe del retiro de fondo", "Stake"), NOT payout.',
     },
     odds: {
       type: 'number',
-      nullable: true,
       description:
-        'Total American odds as integer (e.g. +205 -> 205, -110 -> -110). If slip shows decimal odds (e.g. 2.40), convert to American (+140).',
+        'Overall American odds as integer (e.g. +205 -> 205, -110 -> -110). Convert decimal odds to American integers.',
     },
     result: {
       type: 'string',
       enum: ['Win', 'Loss', 'Push', 'Pending'],
       description:
-        'Overall bet status. Read visual icons carefully: green checkmark/won = Win, red X/lost = Loss, void/push = Push, open/clock/unsettled = Pending.',
+        'Overall status from icons/text: green checkmark = Win, red X = Loss, void/push = Push, open/clock = Pending.',
     },
     betDate: {
       type: 'string',
-      nullable: true,
-      description: 'Bet date in YYYY-MM-DD format if visible on slip, otherwise null.',
+      description: 'Date in YYYY-MM-DD if visible on the slip.',
     },
-    spread: { type: 'number', nullable: true },
-    total: { type: 'number', nullable: true },
-    overUnder: { type: 'string', enum: ['Over', 'Under'], nullable: true },
-    player: { type: 'string', nullable: true },
-    propTarget: { type: 'string', nullable: true },
+    spread: { type: 'number' },
+    total: { type: 'number' },
+    overUnder: { type: 'string', enum: ['Over', 'Under'] },
+    player: { type: 'string' },
+    propTarget: { type: 'string' },
     legs: {
       type: 'array',
-      description: 'List of ALL individual selections/legs if the slip has 2 or more legs.',
+      description:
+        'Individual selections ONLY when the ticket has 2+ selections (Parlay or SGP). Return empty array [] for a single straight bet. Never duplicate a leg.',
       items: {
         type: 'object',
         properties: {
@@ -142,17 +138,16 @@ const SLIP_JSON_SCHEMA = {
           },
           selection: {
             type: 'string',
-            description: 'Pick description (e.g. "Franz Wagner - Puntos · Más de 22.5" or "MIN Vikings · Ganador del partido").',
+            description: 'Exact pick with player/team and decimal line (e.g. "Franz Wagner - Puntos · Más de 22.5").',
           },
           odds: {
             type: 'number',
-            nullable: true,
-            description: 'Individual leg American odds if shown (e.g. -294), otherwise null.',
+            description: 'Leg American odds if shown (e.g. -294).',
           },
           result: {
             type: 'string',
             enum: ['Win', 'Loss', 'Push', 'Pending'],
-            description: 'Leg status from green checkmark (Win), red X (Loss), or clock/open (Pending).',
+            description: 'Leg status from green checkmark (Win), red X (Loss), or open (Pending).',
           },
         },
         required: ['matchup', 'selection', 'result'],
@@ -161,6 +156,13 @@ const SLIP_JSON_SCHEMA = {
   },
   required: ['betCategory', 'isSgp', 'result', 'legs'],
 };
+
+function extractJsonObject(text: string): GeminiSlipResponse {
+  const trimmed = text.trim();
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  return JSON.parse(candidate) as GeminiSlipResponse;
+}
 
 /**
  * Analyzes a sportsbook bet-slip screenshot using Gemini Vision (gemini-4-hydrogen)
@@ -178,12 +180,13 @@ export async function scanBetSlipWithGemini(
   const leaguesHint = ref.leagues.slice(0, 15).join(', ');
   const prompt = [
     'You are an expert sports betting slip parser. Analyze this bet slip screenshot and return ONLY valid JSON matching the schema.',
-    'Pay close attention to visual cues:',
-    '- Green checkmark icon = Win; Red X icon = Loss; Gray/Void = Push; Clock/Open/no icon = Pending.',
-    '- Sport ball icons (basketball = NBA, football = NFL, baseball = MLB, soccer ball = Soccer) help identify the league.',
-    '- For parlays ("Apuesta Combinada", "Parlay") and Same Game Parlays ("Creador de Apuestas", "Crear Apuesta", "SGP"), extract EVERY SINGLE selection into `legs[]` with its exact decimal line (e.g. 22.5, 0.5), matchup, leg odds, and leg status.',
-    '- `odds` at the top level MUST be the overall/total American odds of the ticket (e.g. +205 -> 205, +186 -> 186). Convert decimal odds to American integers.',
-    '- `betAmount` MUST be the wager/stake risked ("Importe", "Importe del retiro de fondo", "Apuesta", "Stake"), NOT the payout.',
+    'Rules:',
+    '1. Read visual status icons: green checkmark = Win, red X = Loss, gray/void = Push, open/clock/no icon = Pending.',
+    '2. Read sport ball icons (basketball = NBA, football = NFL, baseball = MLB, soccer ball = Soccer) to determine `league`.',
+    '3. If the ticket has 2 or more selections ("Apuesta Combinada", "Parlay", "Creador de Apuestas", "Same Game Parlay"), put EVERY unique selection into `legs[]` with its exact decimal line (e.g. 22.5, 0.5), matchup, leg odds, and leg status. Do NOT repeat or duplicate any leg.',
+    '4. If it is a single straight bet, set `legs` to an empty array `[]`.',
+    '5. Top-level `odds` MUST be the overall ticket American odds (e.g. +205 -> 205, +186 -> 186). Convert decimal odds to American integers.',
+    '6. `betAmount` MUST be the stake/wager risked ("Importe", "Importe del retiro de fondo", "Apuesta", "Stake"), NOT the payout.',
     `Known leagues in this tracker: ${leaguesHint}.`,
   ].join('\n');
 
@@ -201,9 +204,14 @@ export async function scanBetSlipWithGemini(
     },
   });
 
-  const rawText = interaction.output_text || '{}';
-  const parsedJson = JSON.parse(rawText) as GeminiSlipResponse;
+  const rawText = interaction.output_text || '';
+  if (!rawText.trim()) {
+    throw new Error('Gemini devolvió una respuesta vacía.');
+  }
 
+  const parsedJson = extractJsonObject(rawText);
+
+  const seenLegs = new Set<string>();
   const legs: BetLeg[] = (parsedJson.legs ?? [])
     .filter((l) => Boolean(l.selection || l.matchup))
     .map((l) => ({
@@ -211,7 +219,13 @@ export async function scanBetSlipWithGemini(
       selection: (l.selection ?? '').trim(),
       odds: typeof l.odds === 'number' && Number.isFinite(l.odds) ? Math.round(l.odds) : null,
       result: l.result ?? 'Pending',
-    }));
+    }))
+    .filter((l) => {
+      const k = `${l.matchup.toLowerCase()}|${l.selection.toLowerCase()}`;
+      if (seenLegs.has(k)) return false;
+      seenLegs.add(k);
+      return true;
+    });
 
   const detectedFields: string[] = [];
   if (parsedJson.sportsbook) detectedFields.push('Sportsbook');
@@ -224,12 +238,11 @@ export async function scanBetSlipWithGemini(
   if (legs.length >= 2) detectedFields.push(`${legs.length} selecciones`);
 
   return {
-    sportsbook: parsedJson.sportsbook ?? undefined,
-    league: parsedJson.league ?? undefined,
-    team: parsedJson.team ?? undefined,
-    betType: parsedJson.betType ?? undefined,
-    betCategory:
-      legs.length >= 2 ? 'Parlay' : (parsedJson.betCategory ?? 'Straight'),
+    sportsbook: parsedJson.sportsbook || undefined,
+    league: parsedJson.league || undefined,
+    team: parsedJson.team || undefined,
+    betType: parsedJson.betType || undefined,
+    betCategory: legs.length >= 2 ? 'Parlay' : (parsedJson.betCategory ?? 'Straight'),
     isSgp: Boolean(parsedJson.isSgp),
     betAmount:
       typeof parsedJson.betAmount === 'number' && parsedJson.betAmount > 0
@@ -240,11 +253,17 @@ export async function scanBetSlipWithGemini(
         ? Math.round(parsedJson.odds)
         : undefined,
     result: parsedJson.result ?? undefined,
+    betDate:
+      parsedJson.betDate && /^\d{4}-\d{2}-\d{2}$/.test(parsedJson.betDate)
+        ? parsedJson.betDate
+        : undefined,
     spread: typeof parsedJson.spread === 'number' ? parsedJson.spread : null,
     total: typeof parsedJson.total === 'number' ? parsedJson.total : null,
     overUnder: parsedJson.overUnder ?? null,
+    player: parsedJson.player || undefined,
+    propTarget: parsedJson.propTarget || undefined,
     description: legs.length >= 2 ? formatLegsSummary(legs) : undefined,
-    legs,
+    legs: legs.length >= 2 ? legs : [],
     detectedFields,
     rawText,
   };

@@ -11,7 +11,7 @@ import {
 } from 'recharts';
 import type { ComputedBet, MetricKey, RefData, TrendGranularity } from '../types/bet';
 import { buildTeamCompTrended } from '../lib/analytics';
-import { CHART_COLORS, DUSK_TOOLTIP_STYLE, FilterSelect, Panel } from '../components/ui';
+import { CHART_COLORS, FilterSelect, Panel, TOOLTIP_STYLE } from '../components/ui';
 
 interface TeamCompTrendedViewProps {
   bets: ComputedBet[];
@@ -64,76 +64,93 @@ export function TeamCompTrendedView({ bets, refData }: TeamCompTrendedViewProps)
   const formatVal = (v: number) => (isPct ? `${v.toFixed(1)}%` : `$${v.toFixed(2)}`);
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-4 pb-4 border-b border-rule">
-        <div className="flex flex-wrap items-center gap-4">
-          <FilterSelect
-            label="Liga"
-            value={league}
-            onChange={(v) => {
-              setLeague(v);
-              setSelectedTeams([]);
-            }}
-            options={[
-              { value: '*', label: 'Todas (*)' },
-              ...refData.leagues.map((l) => ({ value: l, label: l })),
-            ]}
-          />
-          <FilterSelect
-            label="Bet Type"
-            value={betType}
-            onChange={setBetType}
-            options={[
-              { value: '*', label: 'Todos (*)' },
-              ...refData.betTypes.map((bt) => ({ value: bt, label: bt })),
-            ]}
-          />
-          <FilterSelect
-            label="Tag"
-            value={tag}
-            onChange={setTag}
-            options={[
-              { value: '*', label: 'Todos (*)' },
-              ...refData.tags.map((t) => ({ value: t, label: t })),
-            ]}
-          />
-          <FilterSelect
-            label="Métrica"
-            value={metric}
-            onChange={(v) => setMetric(v as MetricKey)}
-            options={[
-              { value: 'Profit', label: 'Profit ($)' },
-              { value: 'Risk', label: 'Risk ($)' },
-              { value: 'ROI', label: 'ROI (%)' },
-              { value: 'CLV', label: 'CLV (%)' },
-            ]}
-          />
-          <FilterSelect
-            label="Periodo"
-            value={granularity}
-            onChange={(v) => setGranularity(v as TrendGranularity)}
-            options={[
-              { value: 'Days', label: 'Días' },
-              { value: 'Weeks', label: 'Semanas' },
-            ]}
-          />
-          <label className="inline-flex items-center gap-2 text-sm text-muted">
-            <span>Last X</span>
+    <div className="space-y-5">
+      {/* Filter Bar Card */}
+      <div className="bj-card p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <FilterSelect
+              label="Liga"
+              value={league}
+              onChange={(v) => {
+                setLeague(v);
+                setSelectedTeams([]);
+              }}
+              options={[
+                { value: '*', label: 'Todas (*)' },
+                ...refData.leagues.map((l) => ({ value: l, label: l })),
+              ]}
+            />
+            <FilterSelect
+              label="Bet Type"
+              value={betType}
+              onChange={setBetType}
+              options={[
+                { value: '*', label: 'Todos (*)' },
+                ...refData.betTypes.map((bt) => ({ value: bt, label: bt })),
+              ]}
+            />
+            <FilterSelect
+              label="Tag"
+              value={tag}
+              onChange={setTag}
+              options={[
+                { value: '*', label: 'Todos (*)' },
+                ...refData.tags.map((t) => ({ value: t, label: t })),
+              ]}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex bg-paper-2 p-1 rounded-pill border border-rule">
+              {(['Profit', 'Risk', 'ROI', 'CLV'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMetric(m)}
+                  className={`px-2.5 py-1 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                    metric === m ? 'bg-card text-ink shadow-sm' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex bg-paper-2 p-1 rounded-pill border border-rule">
+              {(['Days', 'Weeks'] as const).map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setGranularity(g)}
+                  className={`px-2.5 py-1 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                    granularity === g ? 'bg-card text-ink shadow-sm' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  {g === 'Days' ? 'Días' : 'Semanas'}
+                </button>
+              ))}
+            </div>
+
             <input
               type="number"
               min={3}
-              max={120}
+              max={60}
               value={count}
               onChange={(e) => setCount(Math.max(1, Number(e.target.value) || 12))}
-              className="dusk-input num w-16"
+              className="bj-input num w-16 text-center"
+              aria-label="Cantidad de periodos"
             />
-          </label>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted">Equipos a comparar (máx. 8):</span>
+        {/* Team selector chips */}
+        <div className="pt-3 border-t border-rule flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-semibold text-muted mr-1">
+            Equipos ({activeTeams.length}/8):
+          </span>
           {availableTeams.length === 0 ? (
-            <span className="text-xs text-muted">Sin equipos en esta liga.</span>
+            <span className="text-xs text-faint">Sin equipos registrados en esta liga.</span>
           ) : (
             availableTeams.map((tm) => {
               const on = activeTeams.includes(tm);
@@ -143,7 +160,7 @@ export function TeamCompTrendedView({ bets, refData }: TeamCompTrendedViewProps)
                   type="button"
                   data-active={on}
                   onClick={() => toggleTeam(tm)}
-                  className="dusk-chip"
+                  className="bj-chip"
                 >
                   {tm}
                 </button>
@@ -154,33 +171,41 @@ export function TeamCompTrendedView({ bets, refData }: TeamCompTrendedViewProps)
       </div>
 
       <Panel
-        title={`Comparativa temporal por equipo (${metric})`}
-        subtitle="Equivalente interactivo de Team_Comp_Trended"
+        title={`Evolución comparada de equipos (${metric})`}
+        subtitle={`${granularity === 'Days' ? `Últimos ${count} días` : `Últimas ${count} semanas`} · Liga ${league === '*' ? 'Todas' : league}`}
       >
         <div className="p-5 h-80">
           {activeTeams.length === 0 ? (
             <div className="h-full flex items-center justify-center text-sm text-muted">
-              Selecciona al menos un equipo para graficar.
+              Selecciona al menos un equipo para comparar.
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={data} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
+              <LineChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--color-rule)" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'var(--color-muted)' }} />
-                <YAxis tick={{ fontSize: 11, fill: 'var(--color-muted)' }} tickFormatter={formatVal} />
-                <Tooltip
-                  formatter={(val: number, name: string) => [formatVal(val), name]}
-                  contentStyle={DUSK_TOOLTIP_STYLE}
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 11, fill: 'var(--color-muted)' }}
+                  tickFormatter={(d: string) => (d.length > 7 ? d.slice(5) : d)}
                 />
-                <Legend wrapperStyle={{ fontSize: '12px', color: 'var(--color-ink-2)' }} />
-                {activeTeams.map((tm, idx) => (
+                <YAxis
+                  tick={{ fontSize: 11, fill: 'var(--color-muted)' }}
+                  tickFormatter={formatVal}
+                />
+                <Tooltip
+                  contentStyle={TOOLTIP_STYLE}
+                  formatter={(v: number, name: string) => [formatVal(v), name]}
+                />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                {activeTeams.map((tm, i) => (
                   <Line
                     key={tm}
                     type="monotone"
                     dataKey={tm}
-                    stroke={CHART_COLORS[idx % CHART_COLORS.length]}
-                    strokeWidth={2}
+                    stroke={CHART_COLORS[i % CHART_COLORS.length]}
+                    strokeWidth={2.2}
                     dot={{ r: 2.5 }}
+                    activeDot={{ r: 5 }}
                   />
                 ))}
               </LineChart>

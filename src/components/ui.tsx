@@ -156,7 +156,7 @@ export function SignedPct({
   );
 }
 
-export const DUSK_TOOLTIP_STYLE = {
+export const TOOLTIP_STYLE = {
   backgroundColor: '#04202b',
   border: '1px solid #12414d',
   borderRadius: '12px',

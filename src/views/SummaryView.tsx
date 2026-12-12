@@ -30,7 +30,7 @@ import {
 } from '../lib/analytics';
 import { formatCurrency, formatPct } from '../lib/betMath';
 import {
-  DUSK_TOOLTIP_STYLE,
+  TOOLTIP_STYLE,
   FilterSelect,
   Panel,
   SignedMoney,
@@ -467,7 +467,7 @@ export function SummaryView({ bets, refData, onOpenScan }: SummaryViewProps) {
                     <YAxis tick={{ fontSize: 11, fill: '#6f665a' }} tickFormatter={(v) => `$${v}`} domain={['auto', 'auto']} />
                     <Tooltip
                       formatter={(v: number) => [formatCurrency(v), 'Saldo']}
-                      contentStyle={DUSK_TOOLTIP_STYLE}
+                      contentStyle={TOOLTIP_STYLE}
                     />
                     <Area
                       type="monotone"
@@ -488,7 +488,7 @@ export function SummaryView({ bets, refData, onOpenScan }: SummaryViewProps) {
                     <YAxis tick={{ fontSize: 11, fill: '#6f665a' }} tickFormatter={(v) => `$${v}`} />
                     <Tooltip
                       formatter={(v: number) => [formatCurrency(v, true), 'Profit']}
-                      contentStyle={DUSK_TOOLTIP_STYLE}
+                      contentStyle={TOOLTIP_STYLE}
                     />
                     <Bar dataKey="profit" radius={[6, 6, 0, 0]}>
                       {dailySeries.map((d) => (
@@ -759,7 +759,7 @@ export function SummaryView({ bets, refData, onOpenScan }: SummaryViewProps) {
                   <YAxis tick={{ fontSize: 11, fill: '#6f665a' }} tickFormatter={(v) => `$${v}`} />
                   <Tooltip
                     formatter={(val: number) => [formatCurrency(val, true), 'Profit']}
-                    contentStyle={DUSK_TOOLTIP_STYLE}
+                    contentStyle={TOOLTIP_STYLE}
                   />
                   <Bar dataKey="profit" radius={[8, 8, 0, 0]}>
                     {chartData.map((entry) => (

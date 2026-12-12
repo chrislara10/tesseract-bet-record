@@ -11,7 +11,7 @@ import {
 } from 'recharts';
 import type { ComputedBet, MetricKey, RefData } from '../types/bet';
 import { buildLeagueTrend } from '../lib/analytics';
-import { DUSK_TOOLTIP_STYLE, FilterSelect, Panel } from '../components/ui';
+import { FilterSelect, Panel, TOOLTIP_STYLE } from '../components/ui';
 
 interface LeagueTrendedViewProps {
   bets: ComputedBet[];
@@ -56,56 +56,125 @@ export function LeagueTrendedView({ bets, refData }: LeagueTrendedViewProps) {
   const isPct = metric === 'ROI' || metric === 'CLV';
   const formatVal = (v: number) => (isPct ? `${v.toFixed(1)}%` : `$${v.toFixed(2)}`);
 
+  const activeDaily = dailyData.filter((d) => d.value !== 0);
+  const bestDay = activeDaily.reduce(
+    (best, cur) => (cur.value > (best?.value ?? -Infinity) ? cur : best),
+    null as (typeof dailyData)[number] | null,
+  );
+  const worstDay = activeDaily.reduce(
+    (worst, cur) => (cur.value < (worst?.value ?? Infinity) ? cur : worst),
+    null as (typeof dailyData)[number] | null,
+  );
+  const positiveDays = activeDaily.filter((d) => d.value > 0).length;
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-4 pb-4 border-b border-rule">
-        <FilterSelect
-          label="Liga"
-          value={league}
-          onChange={(v) => {
-            setLeague(v);
-            setTeam('*');
-          }}
-          options={[
-            { value: '*', label: 'Todas (*)' },
-            ...refData.leagues.map((l) => ({ value: l, label: l })),
-          ]}
-        />
-        <FilterSelect label="Team" value={team} onChange={setTeam} options={teamOptions} />
-        <FilterSelect
-          label="Métrica"
-          value={metric}
-          onChange={(v) => setMetric(v as MetricKey)}
-          options={METRICS}
-        />
-        <label className="inline-flex items-center gap-2 text-sm text-muted">
-          <span>Días</span>
-          <input
-            type="number"
-            min={5}
-            max={365}
-            value={daysCount}
-            onChange={(e) => setDaysCount(Math.max(1, Number(e.target.value) || 30))}
-            className="dusk-input num w-16"
-          />
-        </label>
-        <label className="inline-flex items-center gap-2 text-sm text-muted">
-          <span>Semanas</span>
-          <input
-            type="number"
-            min={2}
-            max={52}
-            value={weeksCount}
-            onChange={(e) => setWeeksCount(Math.max(1, Number(e.target.value) || 12))}
-            className="dusk-input num w-16"
-          />
-        </label>
+    <div className="space-y-5">
+      {/* KPI Header Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="bj-card p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+            Filtro activo
+          </div>
+          <div className="font-display text-xl font-bold text-ink mt-1 truncate">
+            {league === '*' ? 'Todas las ligas' : league}
+          </div>
+          <div className="text-[11px] text-muted mt-0.5 truncate">
+            {team === '*' ? 'Todos los equipos' : team}
+          </div>
+        </div>
+        <div className="bj-card p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+            Días activos ({daysCount}d)
+          </div>
+          <div className="num text-2xl font-bold text-ink mt-1">{activeDaily.length}</div>
+          <div className="text-[11px] text-success font-medium mt-0.5">
+            {positiveDays} positivos
+          </div>
+        </div>
+        <div className="bj-card p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+            Mejor día ({metric})
+          </div>
+          <div className="num text-2xl font-bold text-success mt-1">
+            {bestDay ? formatVal(bestDay.value) : '-'}
+          </div>
+          <div className="num text-[11px] text-muted mt-0.5">{bestDay?.label ?? '-'}</div>
+        </div>
+        <div className="bj-card p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+            Peor día ({metric})
+          </div>
+          <div className="num text-2xl font-bold text-error mt-1">
+            {worstDay ? formatVal(worstDay.value) : '-'}
+          </div>
+          <div className="num text-[11px] text-muted mt-0.5">{worstDay?.label ?? '-'}</div>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      {/* Filter Bar Card */}
+      <div className="bj-card p-4 flex flex-wrap items-center justify-between gap-3.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <FilterSelect
+            label="Liga"
+            value={league}
+            onChange={(v) => {
+              setLeague(v);
+              setTeam('*');
+            }}
+            options={[
+              { value: '*', label: 'Todas (*)' },
+              ...refData.leagues.map((l) => ({ value: l, label: l })),
+            ]}
+          />
+          <FilterSelect label="Equipo" value={team} onChange={setTeam} options={teamOptions} />
+
+          <div className="inline-flex bg-paper-2 p-1 rounded-pill border border-rule">
+            {METRICS.map((m) => (
+              <button
+                key={m.value}
+                type="button"
+                onClick={() => setMetric(m.value)}
+                className={`px-2.5 py-1 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                  metric === m.value ? 'bg-card text-ink shadow-sm' : 'text-muted hover:text-ink'
+                }`}
+              >
+                {m.value}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted">
+            <span>Días</span>
+            <input
+              type="number"
+              min={5}
+              max={365}
+              value={daysCount}
+              onChange={(e) => setDaysCount(Math.max(1, Number(e.target.value) || 30))}
+              className="bj-input num w-16 text-center"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted">
+            <span>Semanas</span>
+            <input
+              type="number"
+              min={2}
+              max={52}
+              value={weeksCount}
+              onChange={(e) => setWeeksCount(Math.max(1, Number(e.target.value) || 12))}
+              className="bj-input num w-16 text-center"
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Charts */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         <Panel
-          title={`${metric}, últimos ${daysCount} días`}
-          subtitle={`Liga: ${league}, equipo: ${team}`}
+          title={`${metric} · últimos ${daysCount} días`}
+          subtitle={`Liga: ${league === '*' ? 'Todas' : league} · Equipo: ${team === '*' ? 'Todos' : team}`}
         >
           <div className="p-5 h-72">
             <ResponsiveContainer width="100%" height="100%">
@@ -116,12 +185,15 @@ export function LeagueTrendedView({ bets, refData }: LeagueTrendedViewProps) {
                   tick={{ fontSize: 11, fill: 'var(--color-muted)' }}
                   tickFormatter={(d: string) => d.slice(5)}
                 />
-                <YAxis tick={{ fontSize: 11, fill: 'var(--color-muted)' }} tickFormatter={formatVal} />
-                <Tooltip
-                  formatter={(v: number) => [formatVal(v), metric]}
-                  contentStyle={DUSK_TOOLTIP_STYLE}
+                <YAxis
+                  tick={{ fontSize: 11, fill: 'var(--color-muted)' }}
+                  tickFormatter={formatVal}
                 />
-                <Bar dataKey="value" radius={[5, 5, 0, 0]}>
+                <Tooltip
+                  contentStyle={TOOLTIP_STYLE}
+                  formatter={(v: number) => [formatVal(v), metric]}
+                />
+                <Bar dataKey="value" radius={[6, 6, 0, 0]}>
                   {dailyData.map((d) => (
                     <Cell
                       key={d.label}
@@ -129,8 +201,8 @@ export function LeagueTrendedView({ bets, refData }: LeagueTrendedViewProps) {
                         metric === 'Risk'
                           ? 'var(--color-accent)'
                           : d.value >= 0
-                            ? 'var(--color-accent)'
-                            : 'var(--color-accent-2)'
+                            ? 'var(--color-success)'
+                            : 'var(--color-error)'
                       }
                     />
                   ))}
@@ -141,20 +213,23 @@ export function LeagueTrendedView({ bets, refData }: LeagueTrendedViewProps) {
         </Panel>
 
         <Panel
-          title={`${metric}, últimas ${weeksCount} semanas`}
-          subtitle={`Liga: ${league}, equipo: ${team}`}
+          title={`${metric} · últimas ${weeksCount} semanas`}
+          subtitle="Agrupado por semana ISO (lunes a domingo)"
         >
           <div className="p-5 h-72">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weeklyData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--color-rule)" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'var(--color-muted)' }} />
-                <YAxis tick={{ fontSize: 11, fill: 'var(--color-muted)' }} tickFormatter={formatVal} />
-                <Tooltip
-                  formatter={(v: number) => [formatVal(v), metric]}
-                  contentStyle={DUSK_TOOLTIP_STYLE}
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--color-muted)' }} />
+                <YAxis
+                  tick={{ fontSize: 11, fill: 'var(--color-muted)' }}
+                  tickFormatter={formatVal}
                 />
-                <Bar dataKey="value" radius={[5, 5, 0, 0]}>
+                <Tooltip
+                  contentStyle={TOOLTIP_STYLE}
+                  formatter={(v: number) => [formatVal(v), metric]}
+                />
+                <Bar dataKey="value" radius={[6, 6, 0, 0]}>
                   {weeklyData.map((d) => (
                     <Cell
                       key={d.label}
@@ -162,8 +237,8 @@ export function LeagueTrendedView({ bets, refData }: LeagueTrendedViewProps) {
                         metric === 'Risk'
                           ? 'var(--color-accent)'
                           : d.value >= 0
-                            ? 'var(--color-accent)'
-                            : 'var(--color-accent-2)'
+                            ? 'var(--color-success)'
+                            : 'var(--color-error)'
                       }
                     />
                   ))}
