@@ -1,4 +1,4 @@
-# Guía rápida: Lanzar BetTracker gratis (\$0) para tus amigos
+# Guía rápida: Lanzar WARDEN gratis (\$0) para tus amigos
 
 Todo corre en el **plan Spark gratuito de Firebase (\$0/mes, sin tarjeta)** + **capa gratuita de Google AI Studio** para el escáner con Gemini 4.
 

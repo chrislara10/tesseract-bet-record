@@ -1,4 +1,4 @@
-# BetTracker
+# WARDEN
 
 Diario de apuestas deportivas y analítica de bankroll basado en las 8 pestañas de `SportsbookScout Bet Tracker v10.xlsx`, con escáner híbrido de boletos (**IA Visión Gemini 4** + respaldo local **Tesseract.js**) y sincronización privada por usuario en **Firebase Spark (\$0)**.
 

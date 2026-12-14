@@ -254,12 +254,12 @@ export default function App() {
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           {/* Brand */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0052cc] to-[#6554c0] text-white flex items-center justify-center font-display font-bold text-sm shadow-[0_4px_16px_rgba(0,82,204,0.45)]">
-              BT
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0052cc] to-[#6554c0] text-white flex items-center justify-center font-display font-bold text-base shadow-[0_4px_16px_rgba(0,82,204,0.45)]">
+              W
             </div>
             <div className="leading-tight">
-              <div className="font-display font-bold text-base tracking-tight text-ink">
-                Bet<span className="nb-gradient-text">Tracker</span>
+              <div className="font-display font-bold text-base tracking-[0.08em] text-ink">
+                WAR<span className="nb-gradient-text">DEN</span>
               </div>
               <div className="num text-[11px] font-bold text-success">
                 {formatCurrency(bankrollSummary.currentTotal)}
