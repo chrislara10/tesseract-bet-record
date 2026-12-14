@@ -19,7 +19,16 @@ import {
 } from 'lucide-react';
 import { recognize } from 'tesseract.js';
 import type { Bet, BetLeg, BetResult, RefData } from '../types/bet';
-import { calcCLV, calcHold, calcToWin, formatCurrency, formatPct } from '../lib/betMath';
+import {
+  calcCLV,
+  calcFlatUnitStake,
+  calcHold,
+  calcKellyStake,
+  calcToWin,
+  formatCurrency,
+  formatPct,
+  impliedProbability,
+} from '../lib/betMath';
 import {
   formatLegsSummary,
   MEXICO_SPORTSBOOKS,
@@ -31,12 +40,19 @@ import {
   scanBetSlipWithGemini,
   setGeminiApiKey,
 } from '../lib/geminiScanner';
-import { getPreferredSportsbook, setPreferredSportsbook } from '../lib/storage';
+import {
+  getBankrollPrefs,
+  getPreferredSportsbook,
+  setPreferredSportsbook,
+} from '../lib/storage';
 
 interface BetModalProps {
   refData: RefData;
   initialBet?: Bet | null;
   initialMode?: 'manual' | 'scan';
+  currentBankroll?: number;
+  sportsbookBalances?: Record<string, number>;
+  winStreak?: number;
   onSave: (bet: Bet) => void;
   onClose: () => void;
 }
@@ -77,11 +93,22 @@ export function BetModal({
   refData,
   initialBet,
   initialMode = 'manual',
+  currentBankroll = 0,
+  sportsbookBalances = {},
+  winStreak = 0,
   onSave,
   onClose,
 }: BetModalProps) {
   const today = new Date().toISOString().slice(0, 10);
   const [mode, setMode] = useState<'manual' | 'scan'>(initialBet ? 'manual' : initialMode);
+  const bankrollPrefs = useMemo(() => getBankrollPrefs(), []);
+  const [betTiming, setBetTiming] = useState<'placed' | 'planning'>(
+    initialBet || initialMode === 'scan' ? 'placed' : 'planning',
+  );
+  const [stakeStrategy, setStakeStrategy] = useState<'flat' | 'kelly'>(
+    bankrollPrefs.defaultStrategy,
+  );
+  const [estWinProb, setEstWinProb] = useState('56');
 
   // Form fields — default to the user's preferred/primary sportsbook first
   const [betDate, setBetDate] = useState(initialBet?.betDate ?? today);
@@ -306,6 +333,26 @@ export function BetModal({
   const previewClv = calcCLV(parsedOdds, parsedClose);
   const previewHold = calcHold(parsedOdds, parsedOppOdds);
 
+  // Bankroll stake coach calculations (purely informational, never blocks)
+  const bookBalance = sportsbookBalances[sportsbook];
+  const activeBankroll =
+    bankrollPrefs.basis === 'sportsbook' && typeof bookBalance === 'number' && bookBalance > 0
+      ? bookBalance
+      : currentBankroll;
+  const activeBankrollLabel =
+    bankrollPrefs.basis === 'sportsbook' && typeof bookBalance === 'number' && bookBalance > 0
+      ? `saldo en ${sportsbook}`
+      : 'bankroll total';
+  const flatStake = calcFlatUnitStake(activeBankroll, bankrollPrefs.unitPct);
+  const impliedProb = impliedProbability(parsedOdds);
+  const kellyRec = calcKellyStake(activeBankroll, parsedOdds, Number(estWinProb), 0.25);
+  const currentRiskPct =
+    activeBankroll > 0 && Number.isFinite(parsedAmount) && parsedAmount > 0
+      ? (parsedAmount / activeBankroll) * 100
+      : null;
+  const isAboveRefUnit =
+    currentRiskPct != null && currentRiskPct > bankrollPrefs.unitPct * 1.5;
+
   const [error, setError] = useState('');
 
   function handleSubmit(e: React.FormEvent) {
@@ -458,6 +505,145 @@ export function BetModal({
           </div>
         )}
       </div>
+
+      {/* 1b. Bet timing toggle: Ya la aposté vs Aún no ingreso la apuesta */}
+      {!initialBet && (
+        <div className="rounded-2xl bg-paper-2/70 border border-rule p-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink">¿Ya la registraste en el casino?</span>
+            <div className="inline-flex bg-paper p-0.5 rounded-pill border border-rule">
+              <button
+                type="button"
+                onClick={() => setBetTiming('placed')}
+                className={`px-3 py-1 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                  betTiming === 'placed'
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                Ya la aposté
+              </button>
+              <button
+                type="button"
+                onClick={() => setBetTiming('planning')}
+                className={`px-3 py-1 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                  betTiming === 'planning'
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                Aún no ingreso la apuesta
+              </button>
+            </div>
+          </div>
+
+          {betTiming === 'planning' && activeBankroll > 0 && (
+            <div className="rounded-xl bg-accent-soft/60 border border-accent/30 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-ink">
+                    Sugerencia de Bankroll ({formatCurrency(activeBankroll)} · {activeBankrollLabel})
+                  </div>
+                  <div className="text-[11px] text-muted">
+                    Referencia orientativa — tú siempre decides el importe final
+                  </div>
+                </div>
+                <div className="inline-flex bg-paper p-0.5 rounded-pill border border-rule">
+                  <button
+                    type="button"
+                    onClick={() => setStakeStrategy('flat')}
+                    className={`px-2.5 py-1 rounded-pill text-[11px] font-semibold transition-colors cursor-pointer ${
+                      stakeStrategy === 'flat' ? 'bg-accent text-white' : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    Flat {bankrollPrefs.unitPct}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStakeStrategy('kelly')}
+                    className={`px-2.5 py-1 rounded-pill text-[11px] font-semibold transition-colors cursor-pointer ${
+                      stakeStrategy === 'kelly' ? 'bg-accent text-white' : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    Kelly 0.25×
+                  </button>
+                </div>
+              </div>
+
+              {stakeStrategy === 'flat' ? (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-ink-2">
+                    Unidad sugerida ({bankrollPrefs.unitPct}%):{' '}
+                    <strong className="num text-sm text-ink">{formatCurrency(flatStake)}</strong>
+                  </div>
+                  {flatStake > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setBetAmount(String(flatStake))}
+                      className="px-3 py-1.5 rounded-xl bg-accent text-white text-xs font-semibold hover:brightness-110 transition-all cursor-pointer"
+                    >
+                      Aplicar {formatCurrency(flatStake)}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-muted">
+                      Probabilidad implícita del momio:{' '}
+                      <strong className="num text-ink">
+                        {impliedProb != null ? `${(impliedProb * 100).toFixed(1)}%` : '-'}
+                      </strong>
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 text-muted">
+                      <span>Tu prob. estimada:</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="99"
+                        step="1"
+                        value={estWinProb}
+                        onChange={(e) => setEstWinProb(e.target.value)}
+                        className="bj-input num w-16 py-0.5 text-center text-xs"
+                      />
+                      <span>%</span>
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    {kellyRec.stake > 0 ? (
+                      <>
+                        <div className="text-xs text-ink-2">
+                          Kelly 0.25×:{' '}
+                          <strong className="num text-sm text-ink">
+                            {formatCurrency(kellyRec.stake)}
+                          </strong>{' '}
+                          <span className="num text-[11px] text-muted">
+                            ({kellyRec.bankrollPct.toFixed(2)}% · ventaja{' '}
+                            {kellyRec.edge != null ? `+${(kellyRec.edge * 100).toFixed(1)}%` : ''})
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setBetAmount(String(kellyRec.stake))}
+                          className="px-3 py-1.5 rounded-xl bg-accent text-white text-xs font-semibold hover:brightness-110 transition-all cursor-pointer"
+                        >
+                          Aplicar {formatCurrency(kellyRec.stake)}
+                        </button>
+                      </>
+                    ) : (
+                      <div className="text-xs text-muted">
+                        Con esa probabilidad estimada no habría ventaja matemática sobre el momio
+                        (puedes ajustar tu estimación o usar tu unidad Flat de{' '}
+                        <strong className="num text-ink">{formatCurrency(flatStake)}</strong>).
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Main row: Equipo/Evento + Liga + Tipo */}
       <div className="rounded-2xl bg-paper-2/70 border border-rule p-4 space-y-3">
@@ -704,6 +890,48 @@ export function BetModal({
           />
         </div>
       </div>
+
+      {/* Subtle, calm bankroll context note (never scolding, never blocking) */}
+      {activeBankroll > 0 && currentRiskPct != null && (
+        <div
+          className={`rounded-xl px-3.5 py-2.5 text-xs border ${
+            isAboveRefUnit
+              ? 'bg-pending-soft/50 border-pending/25 text-ink-2'
+              : 'bg-paper-2/60 border-rule text-muted'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Esta jugada representa{' '}
+              <strong className="num text-ink">{currentRiskPct.toFixed(2)}%</strong> de tu{' '}
+              {activeBankrollLabel}
+              {flatStake > 0 && (
+                <>
+                  {' '}
+                  · tu referencia de {bankrollPrefs.unitPct}% es{' '}
+                  <strong className="num text-ink">{formatCurrency(flatStake)}</strong>
+                </>
+              )}
+              .
+            </span>
+            {isAboveRefUnit && flatStake > 0 && betTiming === 'planning' && (
+              <button
+                type="button"
+                onClick={() => setBetAmount(String(flatStake))}
+                className="text-accent-hi font-semibold hover:underline cursor-pointer shrink-0"
+              >
+                Usar {formatCurrency(flatStake)}
+              </button>
+            )}
+          </div>
+          {winStreak >= 3 && (
+            <div className="mt-1 text-[11px] text-accent-hi">
+              Buena racha ({winStreak}G seguidas) — mantener tu unidad habitual ayuda a cuidar lo
+              ganado.
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Estado — BetJournal segmented pills */}
       <div className="rounded-2xl bg-paper-2/70 border border-rule p-3.5 space-y-2.5">

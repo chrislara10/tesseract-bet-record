@@ -11,7 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { AppState, Bet, BetResult, RefData } from './types/bet';
-import { computeBets, formatCurrency } from './lib/betMath';
+import { computeBets, formatCurrency, getCurrentWinStreak } from './lib/betMath';
 import { buildBankrollBySportsbook } from './lib/analytics';
 import { clearBetsOnly, getSeedState, loadState, saveState } from './lib/storage';
 import { exportToCsv, exportToXlsx, parseWorkbookBuffer } from './lib/excelIO';
@@ -125,6 +125,12 @@ export default function App() {
     () => buildBankrollBySportsbook(computedBets, state.ref),
     [computedBets, state.ref],
   );
+  const sportsbookBalances = useMemo(
+    () =>
+      Object.fromEntries(bankrollSummary.rows.map((r) => [r.sportsbook, r.currentBalance])),
+    [bankrollSummary.rows],
+  );
+  const winStreak = useMemo(() => getCurrentWinStreak(computedBets), [computedBets]);
 
   function openNewBet(mode: 'manual' | 'scan' = 'manual') {
     setEditingBet(null);
@@ -548,6 +554,9 @@ export default function App() {
           refData={state.ref}
           initialBet={editingBet}
           initialMode={modalMode}
+          currentBankroll={bankrollSummary.currentTotal}
+          sportsbookBalances={sportsbookBalances}
+          winStreak={winStreak}
           onSave={handleSaveBet}
           onClose={() => {
             setModalOpen(false);

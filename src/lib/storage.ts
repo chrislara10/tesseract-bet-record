@@ -3,6 +3,46 @@ import type { AppState } from '../types/bet';
 
 const STORAGE_KEY = 'sportsbookscout_bet_tracker_v1';
 const PREFERRED_BOOK_KEY = 'bettracker.preferred_sportsbook';
+const BANKROLL_PREFS_KEY = 'bettracker.bankroll_prefs';
+
+export interface BankrollPrefs {
+  unitPct: number;
+  basis: 'total' | 'sportsbook';
+  defaultStrategy: 'flat' | 'kelly';
+}
+
+const DEFAULT_BANKROLL_PREFS: BankrollPrefs = {
+  unitPct: 1,
+  basis: 'total',
+  defaultStrategy: 'flat',
+};
+
+export function getBankrollPrefs(): BankrollPrefs {
+  try {
+    const raw = localStorage.getItem(BANKROLL_PREFS_KEY);
+    if (!raw) return DEFAULT_BANKROLL_PREFS;
+    const parsed = JSON.parse(raw) as Partial<BankrollPrefs>;
+    const unitPct =
+      typeof parsed.unitPct === 'number' && Number.isFinite(parsed.unitPct) && parsed.unitPct > 0
+        ? Math.min(25, parsed.unitPct)
+        : 1;
+    return {
+      unitPct,
+      basis: parsed.basis === 'sportsbook' ? 'sportsbook' : 'total',
+      defaultStrategy: parsed.defaultStrategy === 'kelly' ? 'kelly' : 'flat',
+    };
+  } catch {
+    return DEFAULT_BANKROLL_PREFS;
+  }
+}
+
+export function saveBankrollPrefs(prefs: BankrollPrefs): void {
+  try {
+    localStorage.setItem(BANKROLL_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function getPreferredSportsbook(): string {
   try {

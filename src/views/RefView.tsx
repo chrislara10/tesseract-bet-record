@@ -3,7 +3,13 @@ import { Plus, Star, Trash2 } from 'lucide-react';
 import type { RefData } from '../types/bet';
 import { formatCurrency } from '../lib/betMath';
 import { MEXICO_SPORTSBOOKS } from '../lib/ocrParser';
-import { getPreferredSportsbook, setPreferredSportsbook } from '../lib/storage';
+import {
+  getBankrollPrefs,
+  getPreferredSportsbook,
+  saveBankrollPrefs,
+  setPreferredSportsbook,
+  type BankrollPrefs,
+} from '../lib/storage';
 import { Panel } from '../components/ui';
 
 interface RefViewProps {
@@ -21,6 +27,15 @@ export function RefView({ refData, onChange }: RefViewProps) {
   const [preferredBook, setPreferredBookState] = useState(
     () => getPreferredSportsbook() || refData.sportsbooks[0]?.name || '',
   );
+  const [bankrollPrefs, setBankrollPrefs] = useState<BankrollPrefs>(() => getBankrollPrefs());
+
+  function updatePrefs(patch: Partial<BankrollPrefs>) {
+    setBankrollPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveBankrollPrefs(next);
+      return next;
+    });
+  }
 
   function markPrimaryBook(name: string) {
     setPreferredSportsbook(name);
@@ -284,6 +299,109 @@ export function RefView({ refData, onChange }: RefViewProps) {
 
         {/* Tags & Leagues */}
         <div className="lg:col-span-6 space-y-5">
+          {/* Gestión de Bankroll (Preferencias de sugerencia) */}
+          <Panel
+            title="Gestión de Bankroll (Referencia)"
+            subtitle="Solo informativo para sugerirte importes al crear apuestas — nunca bloquea tus jugadas"
+          >
+            <div className="p-5 space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-ink">Unidad base (Flat Unit)</span>
+                  <span className="num text-accent-hi font-bold">
+                    {bankrollPrefs.unitPct}% = {formatCurrency((totalStarting * bankrollPrefs.unitPct) / 100)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[0.5, 1, 2, 3].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      data-active={bankrollPrefs.unitPct === pct}
+                      onClick={() => updatePrefs({ unitPct: pct })}
+                      className="bj-chip num"
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                  <label className="inline-flex items-center gap-1.5 text-xs text-muted ml-auto">
+                    <span>Otro %</span>
+                    <input
+                      type="number"
+                      step="0.25"
+                      min="0.1"
+                      max="25"
+                      value={bankrollPrefs.unitPct}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v) && v > 0 && v <= 25) updatePrefs({ unitPct: v });
+                      }}
+                      className="bj-input num w-20 text-center"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-rule">
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-ink">Calcular unidad sobre</div>
+                  <div className="grid grid-cols-2 bg-paper-2 p-1 rounded-pill border border-rule">
+                    <button
+                      type="button"
+                      onClick={() => updatePrefs({ basis: 'total' })}
+                      className={`py-1.5 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                        bankrollPrefs.basis === 'total'
+                          ? 'bg-accent text-white shadow-sm'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      Bankroll total
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updatePrefs({ basis: 'sportsbook' })}
+                      className={`py-1.5 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                        bankrollPrefs.basis === 'sportsbook'
+                          ? 'bg-accent text-white shadow-sm'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      Saldo de casa
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-ink">Método por defecto</div>
+                  <div className="grid grid-cols-2 bg-paper-2 p-1 rounded-pill border border-rule">
+                    <button
+                      type="button"
+                      onClick={() => updatePrefs({ defaultStrategy: 'flat' })}
+                      className={`py-1.5 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                        bankrollPrefs.defaultStrategy === 'flat'
+                          ? 'bg-accent text-white shadow-sm'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      Flat Units
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updatePrefs({ defaultStrategy: 'kelly' })}
+                      className={`py-1.5 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                        bankrollPrefs.defaultStrategy === 'kelly'
+                          ? 'bg-accent text-white shadow-sm'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      Kelly 0.25×
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Panel>
+
           <Panel title="Tags (estrategias o tipsters)" subtitle="Usados en Bet Log y Tag_Comp">
             <div className="p-5 space-y-4">
               <form onSubmit={addTag} className="flex gap-2">

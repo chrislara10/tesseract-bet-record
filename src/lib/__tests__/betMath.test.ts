@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import seedData from '../../data/seedData.json';
 import type { AppState, Bet } from '../../types/bet';
-import { calcCLV, calcHold, calcToWin, computeBets, impliedProbability } from '../betMath';
+import {
+  calcCLV,
+  calcFlatUnitStake,
+  calcHold,
+  calcKellyStake,
+  calcToWin,
+  computeBets,
+  getCurrentWinStreak,
+  impliedProbability,
+} from '../betMath';
 import {
   buildBankrollBySportsbook,
   buildBankrollTrend,
@@ -89,5 +98,34 @@ describe('betMath — exact parity with SportsbookScout Bet Tracker v10.xlsx', (
     const summary = buildSummaryByBetType(pComp, seed.ref, '*', 'All_Time');
     expect(summary.total.pending).toBe(1);
     expect(summary.total.winPct).toBeNull();
+  });
+
+  it('computes Flat Unit stake, Quarter Kelly stake, and current win streak', () => {
+    expect(calcFlatUnitStake(1000, 1)).toBe(10);
+    expect(calcFlatUnitStake(735.27, 1)).toBe(7.35);
+    expect(calcFlatUnitStake(0, 1)).toBe(0);
+
+    // At +100 (implied 50%), 60% estimated win prob -> Full Kelly = 20%, Quarter Kelly = 5% ($50 on $1000)
+    const kPos = calcKellyStake(1000, 100, 60, 0.25);
+    expect(kPos.impliedProb).toBeCloseTo(0.5, 5);
+    expect(kPos.edge).toBeCloseTo(0.1, 5);
+    expect(kPos.bankrollPct).toBeCloseTo(5, 4);
+    expect(kPos.stake).toBe(50);
+
+    // At -110 (implied 52.38%), 50% win prob -> negative edge, recommended stake = 0
+    const kNeg = calcKellyStake(1000, -110, 50, 0.25);
+    expect(kNeg.stake).toBe(0);
+    expect(kNeg.edge).toBeLessThan(0);
+
+    expect(
+      getCurrentWinStreak([
+        { result: 'Loss' },
+        { result: 'Win' },
+        { result: 'Push' },
+        { result: 'Win' },
+        { result: 'Win' },
+        { result: 'Pending' },
+      ]),
+    ).toBe(3);
   });
 });

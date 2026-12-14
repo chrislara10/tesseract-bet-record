@@ -183,3 +183,76 @@ export function formatOdds(odds: number | null | undefined): string {
   if (odds == null || !Number.isFinite(odds)) return '-';
   return odds > 0 ? `+${odds}` : `${odds}`;
 }
+
+/**
+ * Recommended stake using Flat Units (percentage of active bankroll).
+ */
+export function calcFlatUnitStake(bankroll: number, unitPct: number): number {
+  if (!Number.isFinite(bankroll) || bankroll <= 0 || !Number.isFinite(unitPct) || unitPct <= 0) {
+    return 0;
+  }
+  return Math.round(bankroll * (unitPct / 100) * 100) / 100;
+}
+
+export interface KellyRecommendation {
+  stake: number;
+  bankrollPct: number; // 0..100
+  impliedProb: number | null; // 0..1
+  edge: number | null; // estimatedProb - impliedProb
+}
+
+/**
+ * Fractional Kelly Criterion (defaults to 0.25x Quarter Kelly for healthy variance control).
+ * Never blocks or forces a stake — purely informational for the user.
+ */
+export function calcKellyStake(
+  bankroll: number,
+  odds: number,
+  winProbPct: number,
+  fraction = 0.25,
+): KellyRecommendation {
+  const impliedProb = impliedProbability(odds);
+  if (
+    !Number.isFinite(bankroll) ||
+    bankroll <= 0 ||
+    impliedProb == null ||
+    !Number.isFinite(winProbPct) ||
+    winProbPct <= 0 ||
+    winProbPct >= 100
+  ) {
+    return { stake: 0, bankrollPct: 0, impliedProb, edge: null };
+  }
+
+  const p = winProbPct / 100;
+  const q = 1 - p;
+  const b = odds > 0 ? odds / 100 : 100 / Math.abs(odds);
+  const fullKelly = (b * p - q) / b;
+  const edge = p - impliedProb;
+
+  if (fullKelly <= 0) {
+    return { stake: 0, bankrollPct: 0, impliedProb, edge };
+  }
+
+  const adjustedFraction = fullKelly * fraction;
+  const stake = Math.round(bankroll * adjustedFraction * 100) / 100;
+  return {
+    stake,
+    bankrollPct: adjustedFraction * 100,
+    impliedProb,
+    edge,
+  };
+}
+
+/**
+ * Counts consecutive settled Wins from the end of the bet history (ignores Pending and Push).
+ */
+export function getCurrentWinStreak(bets: ReadonlyArray<Pick<Bet, 'result'>>): number {
+  let streak = 0;
+  for (let i = bets.length - 1; i >= 0; i--) {
+    const r = bets[i].result;
+    if (r === 'Pending' || r === 'Push') continue;
+    if (r === 'Win') streak++;
+    else break;
+  }
+  return streak;
+}
