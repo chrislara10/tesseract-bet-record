@@ -506,140 +506,108 @@ export function BetModal({
         )}
       </div>
 
-      {/* 1b. Bet timing toggle: Ya la aposté vs Aún no ingreso la apuesta */}
-      {!initialBet && (
-        <div className="rounded-2xl bg-paper-2/70 border border-rule p-3 space-y-3">
+      {/* Sugerencia de Bankroll — visible solo cuando "Aún no ingreso la apuesta" */}
+      {!initialBet && betTiming === 'planning' && mode === 'manual' && activeBankroll > 0 && (
+        <div className="rounded-2xl bg-accent-soft/60 border border-accent/35 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-ink">¿Ya la registraste en el casino?</span>
+            <div>
+              <div className="text-xs font-bold text-ink">
+                Sugerencia de Bankroll ({formatCurrency(activeBankroll)} · {activeBankrollLabel})
+              </div>
+              <div className="text-[11px] text-muted">
+                Referencia orientativa — tú siempre decides el importe final
+              </div>
+            </div>
             <div className="inline-flex bg-paper p-0.5 rounded-pill border border-rule">
               <button
                 type="button"
-                onClick={() => setBetTiming('placed')}
-                className={`px-3 py-1 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
-                  betTiming === 'placed'
-                    ? 'bg-accent text-white shadow-sm'
-                    : 'text-muted hover:text-ink'
+                onClick={() => setStakeStrategy('flat')}
+                className={`px-2.5 py-1 rounded-pill text-[11px] font-semibold transition-colors cursor-pointer ${
+                  stakeStrategy === 'flat' ? 'bg-accent text-white' : 'text-muted hover:text-ink'
                 }`}
               >
-                Ya la aposté
+                Flat {bankrollPrefs.unitPct}%
               </button>
               <button
                 type="button"
-                onClick={() => setBetTiming('planning')}
-                className={`px-3 py-1 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
-                  betTiming === 'planning'
-                    ? 'bg-accent text-white shadow-sm'
-                    : 'text-muted hover:text-ink'
+                onClick={() => setStakeStrategy('kelly')}
+                className={`px-2.5 py-1 rounded-pill text-[11px] font-semibold transition-colors cursor-pointer ${
+                  stakeStrategy === 'kelly' ? 'bg-accent text-white' : 'text-muted hover:text-ink'
                 }`}
               >
-                Aún no ingreso la apuesta
+                Kelly 0.25×
               </button>
             </div>
           </div>
 
-          {betTiming === 'planning' && activeBankroll > 0 && (
-            <div className="rounded-xl bg-accent-soft/60 border border-accent/30 p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-bold text-ink">
-                    Sugerencia de Bankroll ({formatCurrency(activeBankroll)} · {activeBankrollLabel})
-                  </div>
-                  <div className="text-[11px] text-muted">
-                    Referencia orientativa — tú siempre decides el importe final
-                  </div>
-                </div>
-                <div className="inline-flex bg-paper p-0.5 rounded-pill border border-rule">
-                  <button
-                    type="button"
-                    onClick={() => setStakeStrategy('flat')}
-                    className={`px-2.5 py-1 rounded-pill text-[11px] font-semibold transition-colors cursor-pointer ${
-                      stakeStrategy === 'flat' ? 'bg-accent text-white' : 'text-muted hover:text-ink'
-                    }`}
-                  >
-                    Flat {bankrollPrefs.unitPct}%
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStakeStrategy('kelly')}
-                    className={`px-2.5 py-1 rounded-pill text-[11px] font-semibold transition-colors cursor-pointer ${
-                      stakeStrategy === 'kelly' ? 'bg-accent text-white' : 'text-muted hover:text-ink'
-                    }`}
-                  >
-                    Kelly 0.25×
-                  </button>
-                </div>
+          {stakeStrategy === 'flat' ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-ink-2">
+                Unidad sugerida ({bankrollPrefs.unitPct}%):{' '}
+                <strong className="num text-sm text-ink">{formatCurrency(flatStake)}</strong>
               </div>
-
-              {stakeStrategy === 'flat' ? (
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-xs text-ink-2">
-                    Unidad sugerida ({bankrollPrefs.unitPct}%):{' '}
-                    <strong className="num text-sm text-ink">{formatCurrency(flatStake)}</strong>
-                  </div>
-                  {flatStake > 0 && (
+              {flatStake > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setBetAmount(String(flatStake))}
+                  className="px-3 py-1.5 rounded-xl bg-accent text-white text-xs font-semibold hover:brightness-110 transition-all cursor-pointer"
+                >
+                  Aplicar {formatCurrency(flatStake)}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-muted">
+                  Probabilidad implícita del momio:{' '}
+                  <strong className="num text-ink">
+                    {impliedProb != null ? `${(impliedProb * 100).toFixed(1)}%` : '-'}
+                  </strong>
+                </span>
+                <label className="inline-flex items-center gap-1.5 text-muted">
+                  <span>Tu prob. estimada:</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="99"
+                    step="1"
+                    value={estWinProb}
+                    onChange={(e) => setEstWinProb(e.target.value)}
+                    className="bj-input num w-16 py-0.5 text-center text-xs"
+                  />
+                  <span>%</span>
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                {kellyRec.stake > 0 ? (
+                  <>
+                    <div className="text-xs text-ink-2">
+                      Kelly 0.25×:{' '}
+                      <strong className="num text-sm text-ink">
+                        {formatCurrency(kellyRec.stake)}
+                      </strong>{' '}
+                      <span className="num text-[11px] text-muted">
+                        ({kellyRec.bankrollPct.toFixed(2)}% · ventaja{' '}
+                        {kellyRec.edge != null ? `+${(kellyRec.edge * 100).toFixed(1)}%` : ''})
+                      </span>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => setBetAmount(String(flatStake))}
+                      onClick={() => setBetAmount(String(kellyRec.stake))}
                       className="px-3 py-1.5 rounded-xl bg-accent text-white text-xs font-semibold hover:brightness-110 transition-all cursor-pointer"
                     >
-                      Aplicar {formatCurrency(flatStake)}
+                      Aplicar {formatCurrency(kellyRec.stake)}
                     </button>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="text-muted">
-                      Probabilidad implícita del momio:{' '}
-                      <strong className="num text-ink">
-                        {impliedProb != null ? `${(impliedProb * 100).toFixed(1)}%` : '-'}
-                      </strong>
-                    </span>
-                    <label className="inline-flex items-center gap-1.5 text-muted">
-                      <span>Tu prob. estimada:</span>
-                      <input
-                        type="number"
-                        min="1"
-                        max="99"
-                        step="1"
-                        value={estWinProb}
-                        onChange={(e) => setEstWinProb(e.target.value)}
-                        className="bj-input num w-16 py-0.5 text-center text-xs"
-                      />
-                      <span>%</span>
-                    </label>
+                  </>
+                ) : (
+                  <div className="text-xs text-muted">
+                    Con esa probabilidad estimada no habría ventaja matemática sobre el momio
+                    (puedes ajustar tu estimación o usar tu unidad Flat de{' '}
+                    <strong className="num text-ink">{formatCurrency(flatStake)}</strong>).
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    {kellyRec.stake > 0 ? (
-                      <>
-                        <div className="text-xs text-ink-2">
-                          Kelly 0.25×:{' '}
-                          <strong className="num text-sm text-ink">
-                            {formatCurrency(kellyRec.stake)}
-                          </strong>{' '}
-                          <span className="num text-[11px] text-muted">
-                            ({kellyRec.bankrollPct.toFixed(2)}% · ventaja{' '}
-                            {kellyRec.edge != null ? `+${(kellyRec.edge * 100).toFixed(1)}%` : ''})
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setBetAmount(String(kellyRec.stake))}
-                          className="px-3 py-1.5 rounded-xl bg-accent text-white text-xs font-semibold hover:brightness-110 transition-all cursor-pointer"
-                        >
-                          Aplicar {formatCurrency(kellyRec.stake)}
-                        </button>
-                      </>
-                    ) : (
-                      <div className="text-xs text-muted">
-                        Con esa probabilidad estimada no habría ventaja matemática sobre el momio
-                        (puedes ajustar tu estimación o usar tu unidad Flat de{' '}
-                        <strong className="num text-ink">{formatCurrency(flatStake)}</strong>).
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -1158,39 +1126,11 @@ export function BetModal({
         }`}
       >
         {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 bj-row-divider bg-[#111f38]/80 shrink-0">
-          <h2 className="font-display text-lg font-bold text-ink">
-            {initialBet ? 'Editar apuesta' : 'Añadir nueva apuesta'}
-          </h2>
-
-          <div className="flex items-center gap-2">
-            {!initialBet && (
-              <div className="flex items-center bg-paper-2 p-1 rounded-pill border border-rule">
-                <button
-                  type="button"
-                  onClick={() => setMode('manual')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
-                    mode === 'manual' ? 'bg-card text-ink shadow-sm' : 'text-muted hover:text-ink'
-                  }`}
-                >
-                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Manual</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode('scan')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
-                    mode === 'scan'
-                      ? 'bg-accent text-white shadow-sm'
-                      : 'text-muted hover:text-ink'
-                  }`}
-                >
-                  <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Escanear cupón</span>
-                </button>
-              </div>
-            )}
-
+        <div className="px-5 py-4 bj-row-divider bg-[#111f38]/80 shrink-0 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-lg font-bold text-ink">
+              {initialBet ? 'Editar apuesta' : 'Añadir nueva apuesta'}
+            </h2>
             <button
               type="button"
               onClick={onClose}
@@ -1200,6 +1140,59 @@ export function BetModal({
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
+
+          {/* Full-width 3-way flow selector — front & center, impossible to miss */}
+          {!initialBet && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('manual');
+                  setBetTiming('planning');
+                }}
+                className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  mode === 'manual' && betTiming === 'planning'
+                    ? 'bg-gradient-to-r from-[#0052cc] to-[#0066ff] text-white border-transparent shadow-[0_4px_14px_rgba(0,82,204,0.4)]'
+                    : 'bg-paper-2/80 text-muted border-rule hover:text-ink hover:border-white/25'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Aún no ingreso la apuesta</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('manual');
+                  setBetTiming('placed');
+                }}
+                className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  mode === 'manual' && betTiming === 'placed'
+                    ? 'bg-gradient-to-r from-[#0052cc] to-[#0066ff] text-white border-transparent shadow-[0_4px_14px_rgba(0,82,204,0.4)]'
+                    : 'bg-paper-2/80 text-muted border-rule hover:text-ink hover:border-white/25'
+                }`}
+              >
+                <Pencil className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Ya la aposté (Manual)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('scan');
+                  setBetTiming('placed');
+                }}
+                className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  mode === 'scan'
+                    ? 'bg-gradient-to-r from-[#0052cc] to-[#6554c0] text-white border-transparent shadow-[0_4px_14px_rgba(101,84,192,0.45)]'
+                    : 'bg-paper-2/80 text-muted border-rule hover:text-ink hover:border-white/25'
+                }`}
+              >
+                <Camera className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Escanear cupón (OCR / IA)</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Hidden file input shared by dropzone & Replace image */}
