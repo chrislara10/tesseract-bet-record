@@ -18,6 +18,7 @@ import {
   buildLeagueProfitMatrix,
   buildSummaryByBetType,
 } from '../analytics';
+import { getFreeMaxBankrolls } from '../cloudStore';
 
 const seed = seedData as AppState;
 
@@ -148,5 +149,12 @@ describe('betMath — exact parity with SportsbookScout Bet Tracker v10.xlsx', (
     const fdNew = withCashflow.rows.find((r) => r.sportsbook === 'FanDuel')!;
     expect(fdNew.currentBalance).toBeCloseTo(fdBase.currentBalance + 350, 4);
     expect(fdNew.settledProfit).toBeCloseTo(fdBase.settledProfit, 6);
+  });
+
+  it('grants 2 free bankrolls to Founding Beta users (<= Dec 31, 2026) and 1 from Jan 1, 2027 onward', () => {
+    expect(getFreeMaxBankrolls(Date.parse('2026-12-31T23:59:59Z'))).toBe(2);
+    expect(getFreeMaxBankrolls(Date.parse('2026-12-15T12:00:00Z'))).toBe(2);
+    expect(getFreeMaxBankrolls(Date.parse('2027-01-01T00:00:00Z'))).toBe(1);
+    expect(getFreeMaxBankrolls(Date.parse('2027-03-10T18:00:00Z'))).toBe(1);
   });
 });

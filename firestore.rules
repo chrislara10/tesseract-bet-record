@@ -12,7 +12,7 @@ rules_version = '2';
 // Fields:
 //   - displayName: string | null (optional, <= 80 chars) - User display name
 //   - email: string | null (optional, <= 160 chars, valid email if non-empty) - User email (PII)
-//   - createdAt: timestamp (optional, immutable after creation) - Profile creation time
+//   - createdAt: timestamp (required on create == request.time, immutable after creation) - Profile creation time
 //   - updatedAt: timestamp (optional) - Last profile update time
 //   - plan: string (backend/Admin SDK only, e.g. 'free' | 'pro') - Subscription tier
 //   - stripeCustomerId: string (backend/Admin SDK only) - Stripe customer identifier (PII)
@@ -64,7 +64,7 @@ rules_version = '2';
 //   - onboarded: bool | null - Whether user completed onboarding flow
 //   - preferredSportsbook: string | null (<= 60 chars) - Default sportsbook selection
 //   - bankrollPrefs: map | null - Synced staking prefs ({ unitPct: number (0..25], basis: 'total'|'sportsbook', defaultStrategy: 'flat'|'kelly' })
-//   - bankrolls: list | null (<= 2 items for free tier, <= 50 items for pro tier) - Multi-bankroll profiles
+//   - bankrolls: list | null (<= 1 item for standard free tier, <= 2 items for Founding Beta free tier with createdAt < 2027-01-01 UTC, <= 50 items for pro tier) - Multi-bankroll profiles
 //   - transactions: list | null (<= 500 items) - Bankroll cash transactions (deposits, withdrawals, bonuses)
 //   - updatedAt: timestamp | null - Last updated server timestamp
 //
@@ -156,6 +156,13 @@ service cloud.firestore {
     function isProUser(userId) {
       return exists(/databases/$(database)/documents/users/$(userId)) &&
         get(/databases/$(database)/documents/users/$(userId)).data.get('plan', 'free') == 'pro';
+    }
+
+    function isFoundingBetaUser(userId) {
+      let userPath = /databases/$(database)/documents/users/$(userId);
+      return exists(userPath) &&
+        get(userPath).data.get('createdAt', null) is timestamp &&
+        get(userPath).data.createdAt < timestamp.date(2027, 1, 1);
     }
 
     function isOptionalList(data, field, maxSize) {
@@ -287,15 +294,19 @@ service cloud.firestore {
         );
     }
 
-    // Enforces multi-bankroll tier cap: free users <= 2 bankrolls, pro users <= 50.
+    // Enforces multi-bankroll tier cap:
+    // - Standard Free (Jan 1, 2027+): <= 1 bankroll
+    // - Founding Beta Free (createdAt < 2027-01-01 UTC): <= 2 bankrolls
+    // - Pro: <= 50 bankrolls
     function isValidBankrolls(userId, data) {
       return !('bankrolls' in data) ||
         data.bankrolls == null ||
         (
           data.bankrolls is list &&
           (
-            data.bankrolls.size() <= 2 ||
-            (isProUser(userId) && data.bankrolls.size() <= 50)
+            data.bankrolls.size() <= 1 ||
+            (data.bankrolls.size() <= 2 && isFoundingBetaUser(userId)) ||
+            (data.bankrolls.size() <= 50 && isProUser(userId))
           )
         );
     }
@@ -358,6 +369,7 @@ service cloud.firestore {
 
       // Client may only initialize allowed profile fields; monetization fields
       // (plan, stripeCustomerId, subscriptionStatus) are strictly backend-only.
+      // createdAt must equal server request.time so clients cannot backdate Founding Beta status.
       allow create: if isOwner(userId) &&
         hasOnlyAllowedFields(request.resource.data, [
           'displayName',
@@ -365,6 +377,8 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ]) &&
+        'createdAt' in request.resource.data &&
+        request.resource.data.createdAt == request.time &&
         isValidUserProfile(request.resource.data);
 
       // Client may only modify displayName, email, and updatedAt.

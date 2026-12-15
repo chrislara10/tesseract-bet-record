@@ -40,7 +40,7 @@ import {
   deleteUserBet,
   ensureUserProfile,
   FREE_MAX_AI_SCANS_PER_MONTH,
-  FREE_MAX_BANKROLLS,
+  getFreeMaxBankrolls,
   isAdminEmail,
   saveGlobalCatalog,
   saveUserBet,
@@ -94,6 +94,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(!isFirebaseConfigured);
   const [demoMode, setDemoMode] = useState(false);
   const [userPlan, setUserPlan] = useState<UserPlan>('free');
+  const [userCreatedAtMs, setUserCreatedAtMs] = useState<number | null>(null);
   const [aiScansUsed, setAiScansUsed] = useState(0);
 
   const [state, setState] = useState<AppState>(() => loadState());
@@ -117,6 +118,7 @@ export default function App() {
 
   const cloudActive = Boolean(isFirebaseConfigured && user && !demoMode);
   const isAdmin = isAdminEmail(user?.email);
+  const freeMaxBankrolls = getFreeMaxBankrolls(userCreatedAtMs);
 
   const bankrolls: BankrollProfile[] = useMemo(() => {
     if (state.ref.bankrolls && state.ref.bankrolls.length > 0) {
@@ -141,6 +143,7 @@ export default function App() {
         void ensureUserProfile(nextUser);
       } else {
         setUserPlan('free');
+        setUserCreatedAtMs(null);
         setAiScansUsed(0);
         setShowOnboarding(false);
       }
@@ -151,7 +154,10 @@ export default function App() {
   useEffect(() => {
     if (!cloudActive || !user) return;
     const defaultRef = getSeedState().ref;
-    const unsubProfile = subscribeUserProfile(user.uid, (p) => setUserPlan(p.plan));
+    const unsubProfile = subscribeUserProfile(user.uid, (p) => {
+      setUserPlan(p.plan);
+      if (p.createdAtMs !== undefined) setUserCreatedAtMs(p.createdAtMs);
+    });
     const unsubUsage = subscribeUserUsage(user.uid, (scans) => setAiScansUsed(scans));
     const unsubBets = subscribeUserBets(
       user.uid,
@@ -349,7 +355,7 @@ export default function App() {
     e.preventDefault();
     const cleanName = newBankrollName.trim();
     if (!cleanName) return;
-    if (userPlan !== 'pro' && bankrolls.length >= FREE_MAX_BANKROLLS) {
+    if (userPlan !== 'pro' && bankrolls.length >= freeMaxBankrolls) {
       setBankrollMenuOpen(false);
       setPaywallState({ reason: 'bankrolls' });
       return;
@@ -486,7 +492,7 @@ export default function App() {
                     <span className="num">
                       {userPlan === 'pro'
                         ? `${bankrolls.length} · PRO`
-                        : `${bankrolls.length}/${FREE_MAX_BANKROLLS} gratis`}
+                        : `${bankrolls.length}/${freeMaxBankrolls} gratis`}
                     </span>
                   </div>
                   <div className="space-y-1">
@@ -527,12 +533,12 @@ export default function App() {
                       type="submit"
                       className="bj-btn-primary text-xs min-h-[34px] px-2.5"
                       title={
-                        userPlan !== 'pro' && bankrolls.length >= FREE_MAX_BANKROLLS
+                        userPlan !== 'pro' && bankrolls.length >= freeMaxBankrolls
                           ? 'Requiere VaultKeeper PRO'
                           : 'Crear bankroll'
                       }
                     >
-                      {userPlan !== 'pro' && bankrolls.length >= FREE_MAX_BANKROLLS ? (
+                      {userPlan !== 'pro' && bankrolls.length >= freeMaxBankrolls ? (
                         <Crown className="w-3.5 h-3.5 text-[#ffab00]" aria-hidden="true" />
                       ) : (
                         <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -744,7 +750,7 @@ export default function App() {
                         <div className="num font-bold text-ink">
                           {userPlan === 'pro'
                             ? `${bankrolls.length} · ∞`
-                            : `${bankrolls.length}/${FREE_MAX_BANKROLLS}`}
+                            : `${bankrolls.length}/${freeMaxBankrolls}`}
                         </div>
                       </div>
                       <div className="rounded-lg bg-paper-2/80 border border-rule px-2 py-1">
@@ -977,6 +983,7 @@ export default function App() {
           reason={paywallState.reason}
           aiScansUsed={aiScansUsed}
           bankrollCount={bankrolls.length}
+          maxFreeBankrolls={freeMaxBankrolls}
           onClose={() => setPaywallState(null)}
           onFallbackLocalOcr={paywallState.onFallbackLocalOcr}
         />

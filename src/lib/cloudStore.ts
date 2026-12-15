@@ -20,9 +20,25 @@ import type {
 } from '../types/bet';
 import { db } from './firebase';
 
-export const FREE_MAX_BANKROLLS = 2;
+export const FREE_MAX_BANKROLLS_BETA = 2;
+export const FREE_MAX_BANKROLLS_STANDARD = 1;
+export const EARLY_ADOPTER_CUTOFF_MS = Date.parse('2027-01-01T00:00:00Z');
+export const FREE_MAX_BANKROLLS = FREE_MAX_BANKROLLS_BETA;
 export const FREE_MAX_AI_SCANS_PER_MONTH = 5;
 export const ADMIN_EMAILS = ['chrislara0@gmail.com'] as const;
+
+export function isEarlyAdopterTimestamp(createdAtMs?: number | null): boolean {
+  const refMs = typeof createdAtMs === 'number' && Number.isFinite(createdAtMs)
+    ? createdAtMs
+    : Date.now();
+  return refMs < EARLY_ADOPTER_CUTOFF_MS;
+}
+
+export function getFreeMaxBankrolls(createdAtMs?: number | null): number {
+  return isEarlyAdopterTimestamp(createdAtMs)
+    ? FREE_MAX_BANKROLLS_BETA
+    : FREE_MAX_BANKROLLS_STANDARD;
+}
 
 export function isAdminEmail(email: string | null | undefined): boolean {
   if (!email) return false;
@@ -97,21 +113,29 @@ export async function ensureUserProfile(user: User): Promise<void> {
 
 export function subscribeUserProfile(
   uid: string,
-  onData: (profile: { plan: UserPlan; subscriptionStatus?: string }) => void,
+  onData: (profile: {
+    plan: UserPlan;
+    subscriptionStatus?: string;
+    createdAtMs?: number | null;
+  }) => void,
 ): Unsubscribe {
   if (!db) return () => {};
   const userRef = doc(db, 'users', uid);
   return onSnapshot(userRef, (snap) => {
     if (!snap.exists()) {
-      onData({ plan: 'free' });
+      onData({ plan: 'free', createdAtMs: null });
       return;
     }
     const raw = snap.data();
     const plan: UserPlan = raw.plan === 'pro' ? 'pro' : 'free';
+    const rawCreated = raw.createdAt as { toMillis?: () => number } | undefined;
+    const createdAtMs =
+      rawCreated && typeof rawCreated.toMillis === 'function' ? rawCreated.toMillis() : null;
     onData({
       plan,
       subscriptionStatus:
         typeof raw.subscriptionStatus === 'string' ? raw.subscriptionStatus : undefined,
+      createdAtMs,
     });
   });
 }

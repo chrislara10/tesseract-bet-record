@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { Check, Crown, Lock, Sparkles, X } from 'lucide-react';
-import { FREE_MAX_AI_SCANS_PER_MONTH, FREE_MAX_BANKROLLS } from '../lib/cloudStore';
+import {
+  FREE_MAX_AI_SCANS_PER_MONTH,
+  FREE_MAX_BANKROLLS_STANDARD,
+} from '../lib/cloudStore';
 import { auth } from '../lib/firebase';
 
 export type PaywallReason = 'bankrolls' | 'ai_scans' | 'upgrade';
@@ -9,6 +12,7 @@ interface PaywallModalProps {
   reason: PaywallReason;
   aiScansUsed: number;
   bankrollCount: number;
+  maxFreeBankrolls?: number;
   onClose: () => void;
   onFallbackLocalOcr?: () => void;
 }
@@ -17,6 +21,7 @@ export function PaywallModal({
   reason,
   aiScansUsed,
   bankrollCount,
+  maxFreeBankrolls = FREE_MAX_BANKROLLS_STANDARD,
   onClose,
   onFallbackLocalOcr,
 }: PaywallModalProps) {
@@ -60,14 +65,14 @@ export function PaywallModal({
 
   const headline =
     reason === 'bankrolls'
-      ? `Alcanzaste el límite de ${FREE_MAX_BANKROLLS} bankrolls gratis`
+      ? `Alcanzaste el límite de ${maxFreeBankrolls} ${maxFreeBankrolls === 1 ? 'bankroll gratis' : 'bankrolls gratis'}`
       : reason === 'ai_scans'
         ? `Usaste tus ${FREE_MAX_AI_SCANS_PER_MONTH} escaneos IA gratis de este mes`
         : 'Desbloquea todo el poder de VaultKeeper PRO';
 
   const subtext =
     reason === 'bankrolls'
-      ? `Actualmente tienes ${bankrollCount}/${FREE_MAX_BANKROLLS} bankrolls activos. Pasa a PRO para crear bankrolls ilimitados por deporte, reto o estrategia.`
+      ? `Actualmente tienes ${bankrollCount}/${maxFreeBankrolls} ${maxFreeBankrolls === 1 ? 'bankroll activo' : 'bankrolls activos'}. Pasa a PRO para crear bankrolls ilimitados por deporte, reto o estrategia.`
       : reason === 'ai_scans'
         ? `Llevas ${aiScansUsed}/${FREE_MAX_AI_SCANS_PER_MONTH} boletos escaneados con Gemini 4 este mes. Puedes seguir gratis con registro manual / OCR local o pasar a PRO para escaneos ilimitados.`
         : 'Lleva tu disciplina y control de apuestas al siguiente nivel con IA ilimitada y múltiples bankrolls.';
@@ -116,7 +121,7 @@ export function PaywallModal({
               { label: 'OCR local (navegador)', free: 'Ilimitado', pro: 'Ilimitado' },
               {
                 label: 'Bankrolls activos',
-                free: `Hasta ${FREE_MAX_BANKROLLS}`,
+                free: maxFreeBankrolls === 1 ? '1 bankroll' : `Hasta ${maxFreeBankrolls} (Beta)`,
                 pro: 'Ilimitados',
               },
               {
