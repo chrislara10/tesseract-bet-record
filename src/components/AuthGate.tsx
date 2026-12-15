@@ -110,6 +110,9 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
           <p className="text-sm text-muted">
             Registra tus apuestas con IA Visión y controla tu bankroll. Nadie más puede ver tus registros.
           </p>
+          <p className="text-[11px] text-faint">
+            Plan gratis: hasta 2 bankrolls, 5 escaneos IA/mes y registro manual ilimitado · Sin tarjeta.
+          </p>
         </div>
 
         <button

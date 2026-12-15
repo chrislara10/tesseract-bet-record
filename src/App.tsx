@@ -39,6 +39,7 @@ import { auth, isFirebaseConfigured } from './lib/firebase';
 import {
   deleteUserBet,
   ensureUserProfile,
+  FREE_MAX_AI_SCANS_PER_MONTH,
   FREE_MAX_BANKROLLS,
   isAdminEmail,
   saveGlobalCatalog,
@@ -737,6 +738,24 @@ export default function App() {
                     {cloudActive && user?.email && (
                       <div className="text-[11px] text-muted truncate">{user.email}</div>
                     )}
+                    <div className="pt-1.5 grid grid-cols-2 gap-1.5 text-[10px]">
+                      <div className="rounded-lg bg-paper-2/80 border border-rule px-2 py-1">
+                        <div className="text-muted">Bankrolls</div>
+                        <div className="num font-bold text-ink">
+                          {userPlan === 'pro'
+                            ? `${bankrolls.length} · ∞`
+                            : `${bankrolls.length}/${FREE_MAX_BANKROLLS}`}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-paper-2/80 border border-rule px-2 py-1">
+                        <div className="text-muted">Escaneos IA/mes</div>
+                        <div className="num font-bold text-ink">
+                          {userPlan === 'pro'
+                            ? `${aiScansUsed} · ∞`
+                            : `${aiScansUsed}/${FREE_MAX_AI_SCANS_PER_MONTH}`}
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="py-1">
