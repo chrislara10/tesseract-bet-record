@@ -472,7 +472,7 @@ export default function App() {
 
           {/* Centered Segmented Pill Bar for all 8 tabs (Desktop) */}
           <nav
-            className="hidden xl:flex items-center gap-0.5 bg-paper-2 p-1 rounded-pill border border-rule"
+            className="hidden xl:flex items-center gap-0.5 bg-paper-2 p-1 rounded-pill border border-rule min-w-0"
             aria-label="Pestañas principales"
           >
             {TABS.map((t) => {
@@ -482,7 +482,7 @@ export default function App() {
                   key={t.id}
                   type="button"
                   onClick={() => setActiveTab(t.id)}
-                  className={`px-3 py-1.5 rounded-pill text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-2.5 2xl:px-3 py-1.5 rounded-pill text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     active
                       ? 'bg-card text-ink shadow-sm'
                       : 'text-muted hover:text-ink'
@@ -504,11 +504,12 @@ export default function App() {
             <button
               type="button"
               onClick={() => openNewBet('scan')}
-              className="bj-btn-secondary hidden sm:inline-flex"
+              className="bj-btn-secondary hidden sm:inline-flex xl:px-3 2xl:px-4"
               title="Subir o pegar captura de apuesta (OCR gratuito)"
+              aria-label="Escanear captura de apuesta"
             >
               <Camera className="w-4 h-4 text-accent" aria-hidden="true" />
-              <span>Escanear</span>
+              <span className="xl:hidden 2xl:inline">Escanear</span>
             </button>
 
             <div className="relative">
@@ -519,10 +520,12 @@ export default function App() {
                   setAccountMenuOpen(false);
                   setBankrollMenuOpen(false);
                 }}
-                className="bj-btn-secondary"
+                className="bj-btn-secondary xl:px-3 2xl:px-4"
+                title="Importar o exportar datos (.xlsx / .csv)"
+                aria-label="Importar o exportar datos"
               >
                 <Download className="w-4 h-4 text-muted" aria-hidden="true" />
-                <span className="hidden sm:inline">Datos</span>
+                <span className="hidden sm:inline xl:hidden 2xl:inline">Datos</span>
               </button>
               {menuOpen && (
                 <div className="bj-card-solid absolute right-0 mt-2 w-60 py-1.5 text-sm z-40">

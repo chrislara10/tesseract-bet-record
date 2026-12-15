@@ -284,14 +284,14 @@ export function BetLogView({
         <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[240px]">
           <div className="relative flex-1 min-w-[180px] max-w-xs">
             <Search
-              className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
               aria-hidden="true"
             />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar equipo, jugador o tag"
-              className="bj-input w-full pl-9"
+              className="bj-input w-full pl-10"
             />
           </div>
           <FilterSelect

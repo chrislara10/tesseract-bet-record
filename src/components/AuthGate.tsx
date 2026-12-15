@@ -158,7 +158,7 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
             <label className="block text-xs font-semibold text-muted mb-1">Correo electrónico</label>
             <div className="relative">
               <Mail
-                className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
               />
               <input
@@ -166,7 +166,7 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="tu@correo.com"
-                className="bj-input w-full pl-9"
+                className="bj-input w-full pl-10"
                 required
               />
             </div>
@@ -188,7 +188,7 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
             </div>
             <div className="relative">
               <Lock
-                className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
               />
               <input
@@ -196,7 +196,7 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Mínimo 6 caracteres"
-                className="bj-input w-full pl-9"
+                className="bj-input w-full pl-10"
                 minLength={6}
                 required
               />
