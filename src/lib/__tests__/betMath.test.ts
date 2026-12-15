@@ -128,4 +128,25 @@ describe('betMath — exact parity with SportsbookScout Bet Tracker v10.xlsx', (
       ]),
     ).toBe(3);
   });
+
+  it('applies deposits, withdrawals, and bonuses to bankroll balances without distorting betting profit or ROI', () => {
+    const computed = computeBets(seed.bets, seed.ref);
+    const base = buildBankrollBySportsbook(computed, seed.ref);
+    const withCashflow = buildBankrollBySportsbook(computed, seed.ref, [
+      { id: 't1', date: '2026-01-02', sportsbook: 'FanDuel', type: 'deposit', amount: 500 },
+      { id: 't2', date: '2026-01-03', sportsbook: 'FanDuel', type: 'withdrawal', amount: 150 },
+      { id: 't3', date: '2026-01-04', sportsbook: 'DraftKings', type: 'bonus', amount: 100 },
+    ]);
+
+    expect(withCashflow.totalDeposits).toBe(500);
+    expect(withCashflow.totalWithdrawals).toBe(150);
+    expect(withCashflow.totalBonuses).toBe(100);
+    // Net cashflow = +500 - 150 + 100 = +450
+    expect(withCashflow.currentTotal).toBeCloseTo(base.currentTotal + 450, 4);
+
+    const fdBase = base.rows.find((r) => r.sportsbook === 'FanDuel')!;
+    const fdNew = withCashflow.rows.find((r) => r.sportsbook === 'FanDuel')!;
+    expect(fdNew.currentBalance).toBeCloseTo(fdBase.currentBalance + 350, 4);
+    expect(fdNew.settledProfit).toBeCloseTo(fdBase.settledProfit, 6);
+  });
 });

@@ -21,7 +21,7 @@ import {
   TrendingUp,
   Trophy,
 } from 'lucide-react';
-import type { ComputedBet, RefData, TimeFrame } from '../types/bet';
+import type { BankrollTransaction, ComputedBet, RefData, TimeFrame } from '../types/bet';
 import {
   buildBankrollBySportsbook,
   buildLeagueProfitMatrix,
@@ -40,6 +40,7 @@ import {
 interface SummaryViewProps {
   bets: ComputedBet[];
   refData: RefData;
+  transactions?: BankrollTransaction[];
   onOpenScan?: () => void;
 }
 
@@ -73,7 +74,12 @@ function oddsBracketLabel(odds: number): string {
   return 'Underdog (≥ +150)';
 }
 
-export function SummaryView({ bets, refData, onOpenScan }: SummaryViewProps) {
+export function SummaryView({
+  bets,
+  refData,
+  transactions = [],
+  onOpenScan,
+}: SummaryViewProps) {
   const [league, setLeague] = useState('*');
   const [timeFrame, setTimeFrame] = useState<TimeFrame>('All_Time');
   const [chartMode, setChartMode] = useState<ChartMode>('calendario');
@@ -86,7 +92,10 @@ export function SummaryView({ bets, refData, onOpenScan }: SummaryViewProps) {
     () => buildSummaryByBetType(bets, refData, league, timeFrame),
     [bets, refData, league, timeFrame],
   );
-  const bankroll = useMemo(() => buildBankrollBySportsbook(bets, refData), [bets, refData]);
+  const bankroll = useMemo(
+    () => buildBankrollBySportsbook(bets, refData, transactions),
+    [bets, refData, transactions],
+  );
   const leagueMatrix = useMemo(() => buildLeagueProfitMatrix(bets), [bets]);
 
   const leagueOptions = useMemo(

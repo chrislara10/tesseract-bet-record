@@ -1,8 +1,27 @@
 import { useState } from 'react';
-import { ArrowRight, Check, ShieldCheck, Sparkles, Wallet } from 'lucide-react';
+import { ArrowRight, Check, Info, ShieldCheck, Sparkles, Star, Wallet } from 'lucide-react';
 import type { BankrollPrefs, SportsbookRef } from '../types/bet';
 import { MEXICO_SPORTSBOOKS } from '../lib/ocrParser';
 import { formatCurrency } from '../lib/betMath';
+
+export const UNIT_PCT_GUIDES: Record<number, { label: string; desc: string }> = {
+  0.5: {
+    label: 'Conservador',
+    desc: 'Máxima protección de capital frente a rachas largas de varianza.',
+  },
+  1: {
+    label: 'Estándar · Recomendado',
+    desc: 'Equilibrio sano para crecer tu bankroll con disciplina sin quemar tu saldo.',
+  },
+  2: {
+    label: 'Moderado',
+    desc: 'Mayor crecimiento en buenas rachas, pero exige tolerar bajadas más fuertes.',
+  },
+  3: {
+    label: 'Agresivo',
+    desc: 'Solo para selecciones de muy alta convicción; mayor riesgo de caída rápida.',
+  },
+};
 
 interface OnboardingModalProps {
   onComplete: (payload: {
@@ -16,21 +35,28 @@ interface OnboardingModalProps {
 export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps) {
   const [step, setStep] = useState<1 | 2>(1);
   const [bankrollName, setBankrollName] = useState('Principal');
-  const [selectedBooks, setSelectedBooks] = useState<string[]>(['Caliente']);
+  const [selectedBooks, setSelectedBooks] = useState<string[]>([]);
   const [customBook, setCustomBook] = useState('');
-  const [balances, setBalances] = useState<Record<string, string>>({ Caliente: '1000' });
+  const [balances, setBalances] = useState<Record<string, string>>({});
   const [unitPct, setUnitPct] = useState<number>(1);
   const [basis, setBasis] = useState<'total' | 'sportsbook'>('total');
 
   function toggleBook(name: string) {
     setSelectedBooks((prev) => {
       if (prev.includes(name)) {
-        return prev.length > 1 ? prev.filter((b) => b !== name) : prev;
+        return prev.filter((b) => b !== name);
       }
-      if (!balances[name]) {
-        setBalances((b) => ({ ...b, [name]: '500' }));
+      if (balances[name] === undefined) {
+        setBalances((b) => ({ ...b, [name]: prev.length === 0 ? '1000' : '500' }));
       }
       return [...prev, name];
+    });
+  }
+
+  function setPrimaryBook(name: string) {
+    setSelectedBooks((prev) => {
+      if (!prev.includes(name)) return prev;
+      return [name, ...prev.filter((b) => b !== name)];
     });
   }
 
@@ -38,13 +64,21 @@ export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps
     const clean = customBook.trim();
     if (!clean) return;
     if (!selectedBooks.some((b) => b.toLowerCase() === clean.toLowerCase())) {
-      setSelectedBooks((prev) => [...prev, clean]);
-      setBalances((b) => ({ ...b, [clean]: '500' }));
+      setSelectedBooks((prev) => {
+        if (balances[clean] === undefined) {
+          setBalances((b) => ({ ...b, [clean]: prev.length === 0 ? '1000' : '500' }));
+        }
+        return [...prev, clean];
+      });
     }
     setCustomBook('');
   }
 
   const totalStarting = selectedBooks.reduce((s, name) => s + (Number(balances[name]) || 0), 0);
+  const primaryBookName = selectedBooks[0] ?? '';
+  const primaryBookBalance = Number(balances[primaryBookName]) || 0;
+  const previewBaseAmount = basis === 'total' ? totalStarting : primaryBookBalance;
+  const unitGuide = UNIT_PCT_GUIDES[unitPct] ?? UNIT_PCT_GUIDES[1];
 
   function handleFinish() {
     const sportsbooks: SportsbookRef[] = selectedBooks.map((name) => ({
@@ -112,12 +146,23 @@ export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps
               </div>
 
               <div className="space-y-2">
-                <label className="block text-xs font-semibold text-muted">
-                  Casas populares en México (elige una o varias)
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-muted">
+                    Casas populares en México (elige una o varias)
+                  </label>
+                  {selectedBooks.length > 0 && (
+                    <span className="text-[11px] text-accent-hi font-semibold">
+                      ★ Principal: {selectedBooks[0]}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-faint">
+                  La primera casa que selecciones será tu casa principal (podrás cambiarla en el siguiente paso).
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {MEXICO_SPORTSBOOKS.map((book) => {
                     const active = selectedBooks.includes(book);
+                    const isPrimary = selectedBooks[0] === book;
                     return (
                       <button
                         key={book}
@@ -126,7 +171,11 @@ export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps
                         onClick={() => toggleBook(book)}
                         className="bj-chip"
                       >
-                        {active && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+                        {isPrimary ? (
+                          <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                        ) : (
+                          active && <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
                         <span>{book}</span>
                       </button>
                     );
@@ -164,32 +213,51 @@ export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps
                     Total: {formatCurrency(totalStarting)}
                   </span>
                 </div>
+                {selectedBooks.length > 1 && (
+                  <p className="text-[11px] text-muted">
+                    Toca la estrella (<span className="text-accent-hi">★</span>) en cualquier casa para elegirla como tu casa principal al registrar apuestas.
+                  </p>
+                )}
                 <div className="space-y-2">
-                  {selectedBooks.map((book, idx) => (
-                    <div
-                      key={book}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-paper-2/80 border border-rule"
-                    >
-                      <span className="text-sm font-semibold text-ink">
-                        {book}{' '}
-                        {idx === 0 && (
-                          <span className="text-[10px] text-accent-hi font-semibold ml-1">
-                            ★ Principal
-                          </span>
-                        )}
-                      </span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={balances[book] ?? '0'}
-                        onChange={(e) =>
-                          setBalances((prev) => ({ ...prev, [book]: e.target.value }))
-                        }
-                        className="bj-input num w-32 text-right font-bold"
-                      />
-                    </div>
-                  ))}
+                  {selectedBooks.map((book, idx) => {
+                    const isPrimary = idx === 0;
+                    return (
+                      <div
+                        key={book}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-paper-2/80 border border-rule"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setPrimaryBook(book)}
+                            title={isPrimary ? 'Casa principal' : 'Marcar como casa principal'}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                              isPrimary
+                                ? 'bg-accent-soft text-accent-hi border border-accent/35'
+                                : 'text-muted hover:text-ink hover:bg-paper-3'
+                            }`}
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 ${isPrimary ? 'fill-current' : ''}`}
+                              aria-hidden="true"
+                            />
+                            {isPrimary && <span className="text-[10px]">Principal</span>}
+                          </button>
+                          <span className="text-sm font-semibold text-ink truncate">{book}</span>
+                        </div>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={balances[book] ?? '0'}
+                          onChange={(e) =>
+                            setBalances((prev) => ({ ...prev, [book]: e.target.value }))
+                          }
+                          className="bj-input num w-32 text-right font-bold shrink-0"
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -200,9 +268,17 @@ export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps
                     <span>Unidad sugerida (Flat Units)</span>
                   </span>
                   <span className="num font-bold text-ink">
-                    {unitPct}% = {formatCurrency((totalStarting * unitPct) / 100)}
+                    {unitPct}%{' '}
+                    {basis === 'sportsbook' && primaryBookName ? `(${primaryBookName}) ` : ''}=
+                    {' '}
+                    {formatCurrency((previewBaseAmount * unitPct) / 100)}
                   </span>
                 </div>
+
+                <p className="text-[11px] text-ink-2 leading-relaxed">
+                  Una <strong>unidad</strong> es el monto base que te sugerimos apostar en cada jugada para proteger tu dinero y evitar perder el control en rachas buenas o malas.
+                </p>
+
                 <div className="flex flex-wrap gap-1.5">
                   {[0.5, 1, 2, 3].map((pct) => (
                     <button
@@ -216,6 +292,14 @@ export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps
                     </button>
                   ))}
                 </div>
+
+                <div className="flex items-start gap-2 rounded-xl bg-paper/70 border border-rule px-3 py-2 text-[11px] text-ink-2">
+                  <Info className="w-3.5 h-3.5 text-accent-hi shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    <strong className="text-ink">{unitGuide.label}:</strong> {unitGuide.desc}
+                  </span>
+                </div>
+
                 <div className="grid grid-cols-2 bg-paper p-1 rounded-pill border border-rule">
                   <button
                     type="button"
@@ -236,6 +320,18 @@ export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps
                     Sobre Saldo de casa
                   </button>
                 </div>
+
+                <p className="text-[11px] text-muted leading-relaxed">
+                  {basis === 'total' ? (
+                    <>
+                      <strong className="text-ink">Sobre Bankroll total:</strong> calcula tu unidad sumando todas tus casas ({formatCurrency(totalStarting)}). Ideal si administras todo tu capital como un solo fondo.
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-ink">Sobre Saldo de casa:</strong> calcula tu unidad usando solo el saldo disponible en la casa donde apuestas (ej. {primaryBookName || 'tu casa'}: {formatCurrency(primaryBookBalance)}). Ideal si separas presupuestos por casa.
+                    </>
+                  )}
+                </p>
               </div>
             </>
           )}
@@ -268,8 +364,10 @@ export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps
           {step === 1 ? (
             <button
               type="button"
+              disabled={selectedBooks.length === 0}
               onClick={() => setStep(2)}
               className="bj-btn-primary"
+              title={selectedBooks.length === 0 ? 'Elige al menos una casa de apuestas' : undefined}
             >
               <span>Continuar</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />

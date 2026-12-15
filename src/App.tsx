@@ -17,6 +17,7 @@ import type {
   AppState,
   BankrollPrefs,
   BankrollProfile,
+  BankrollTransaction,
   Bet,
   BetResult,
   RefData,
@@ -39,9 +40,12 @@ import {
   deleteUserBet,
   ensureUserProfile,
   FREE_MAX_BANKROLLS,
+  isAdminEmail,
+  saveGlobalCatalog,
   saveUserBet,
   saveUserBetsBatch,
   saveUserRef,
+  subscribeGlobalCatalog,
   subscribeUserBets,
   subscribeUserProfile,
   subscribeUserRef,
@@ -81,7 +85,7 @@ const TABS: {
   { id: 'teams', label: 'Teams', shortLabel: 'Equipos' },
   { id: 'tags', label: 'Tags', shortLabel: 'Tags' },
   { id: 'teamTrends', label: 'Team Trends', shortLabel: 'Tendencias' },
-  { id: 'ref', label: 'REF', shortLabel: 'Casas' },
+  { id: 'ref', label: 'Ajustes', shortLabel: 'Ajustes' },
 ];
 
 export default function App() {
@@ -111,6 +115,7 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const cloudActive = Boolean(isFirebaseConfigured && user && !demoMode);
+  const isAdmin = isAdminEmail(user?.email);
 
   const bankrolls: BankrollProfile[] = useMemo(() => {
     if (state.ref.bankrolls && state.ref.bankrolls.length > 0) {
@@ -153,18 +158,43 @@ export default function App() {
       () => notify('Error al sincronizar tus apuestas con la nube.'),
     );
     const unsubRef = subscribeUserRef(user.uid, defaultRef, (ref, existsInCloud) => {
-      setState((prev) => ({ ...prev, ref }));
+      setState((prev) => ({
+        ...prev,
+        ref: {
+          ...ref,
+          // Keep any live global catalog leagues/teams already loaded
+          leagues: prev.ref.leagues.length > ref.leagues.length ? prev.ref.leagues : ref.leagues,
+          teamsByLeague:
+            Object.keys(prev.ref.teamsByLeague).length > 0
+              ? prev.ref.teamsByLeague
+              : ref.teamsByLeague,
+        },
+      }));
       if (ref.bankrollPrefs) saveBankrollPrefs(ref.bankrollPrefs);
       if (ref.preferredSportsbook) setPreferredSportsbook(ref.preferredSportsbook);
       if (!existsInCloud || ref.onboarded === false) {
         setShowOnboarding(true);
       }
     });
+    const unsubCatalog = subscribeGlobalCatalog((catalog) => {
+      setState((prev) => ({
+        ...prev,
+        ref: {
+          ...prev.ref,
+          leagues: catalog.leagues.length > 0 ? catalog.leagues : prev.ref.leagues,
+          teamsByLeague:
+            Object.keys(catalog.teamsByLeague).length > 0
+              ? { ...prev.ref.teamsByLeague, ...catalog.teamsByLeague }
+              : prev.ref.teamsByLeague,
+        },
+      }));
+    });
     return () => {
       unsubProfile();
       unsubUsage();
       unsubBets();
       unsubRef();
+      unsubCatalog();
     };
   }, [cloudActive, user]);
 
@@ -183,13 +213,18 @@ export default function App() {
     return state.bets.filter((b) => (b.bankrollId ?? 'default') === targetId);
   }, [state.bets, activeBankroll]);
 
+  const bankrollTransactions = useMemo(() => {
+    const targetId = activeBankroll?.id ?? 'default';
+    return (state.ref.transactions ?? []).filter((t) => (t.bankrollId ?? 'default') === targetId);
+  }, [state.ref.transactions, activeBankroll]);
+
   const computedBets = useMemo(
     () => computeBets(bankrollBets, state.ref),
     [bankrollBets, state.ref],
   );
   const bankrollSummary = useMemo(
-    () => buildBankrollBySportsbook(computedBets, state.ref),
-    [computedBets, state.ref],
+    () => buildBankrollBySportsbook(computedBets, state.ref, bankrollTransactions),
+    [computedBets, state.ref, bankrollTransactions],
   );
   const sportsbookBalances = useMemo(
     () =>
@@ -268,6 +303,44 @@ export default function App() {
     setState((prev) => ({ ...prev, ref }));
     if (cloudActive && user) {
       void saveUserRef(user.uid, ref);
+    }
+  }
+
+  function handleAddTransaction(tx: Omit<BankrollTransaction, 'id' | 'bankrollId'>) {
+    const created: BankrollTransaction = {
+      ...tx,
+      id: `tx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      bankrollId: activeBankroll.id,
+    };
+    const nextRef: RefData = {
+      ...state.ref,
+      transactions: [...(state.ref.transactions ?? []), created],
+    };
+    handleRefChange(nextRef);
+    const label =
+      tx.type === 'deposit' ? 'Depósito' : tx.type === 'withdrawal' ? 'Retiro' : 'Bono';
+    notify(`${label} de ${formatCurrency(tx.amount)} registrado en ${tx.sportsbook}`);
+  }
+
+  function handleDeleteTransaction(id: string) {
+    const nextRef: RefData = {
+      ...state.ref,
+      transactions: (state.ref.transactions ?? []).filter((t) => t.id !== id),
+    };
+    handleRefChange(nextRef);
+    notify('Movimiento eliminado');
+  }
+
+  async function handleSaveGlobalCatalog(
+    leagues: string[],
+    teamsByLeague: Record<string, string[]>,
+  ) {
+    if (!isAdmin || !user?.email) return;
+    try {
+      await saveGlobalCatalog({ leagues, teamsByLeague }, user.email);
+      notify('Catálogo global actualizado para todos los usuarios');
+    } catch {
+      notify('No se pudo guardar el catálogo global (verifica reglas en Firestore)');
     }
   }
 
@@ -761,6 +834,7 @@ export default function App() {
           <SummaryView
             bets={computedBets}
             refData={state.ref}
+            transactions={bankrollTransactions}
             onOpenScan={() => openNewBet('scan')}
           />
         )}
@@ -779,7 +853,13 @@ export default function App() {
           />
         )}
         {activeTab === 'bankroll' && (
-          <BankrollTrendedView bets={computedBets} refData={state.ref} />
+          <BankrollTrendedView
+            bets={computedBets}
+            refData={state.ref}
+            transactions={bankrollTransactions}
+            onAddTransaction={handleAddTransaction}
+            onDeleteTransaction={handleDeleteTransaction}
+          />
         )}
         {activeTab === 'league' && <LeagueTrendedView bets={computedBets} refData={state.ref} />}
         {activeTab === 'teams' && (
@@ -792,7 +872,12 @@ export default function App() {
           <TeamCompTrendedView bets={computedBets} refData={state.ref} />
         )}
         {activeTab === 'ref' && (
-          <RefView refData={state.ref} onChange={handleRefChange} />
+          <RefView
+            refData={state.ref}
+            onChange={handleRefChange}
+            isAdmin={isAdmin}
+            onSaveGlobalCatalog={handleSaveGlobalCatalog}
+          />
         )}
       </main>
 
@@ -832,7 +917,7 @@ export default function App() {
           onClick={() => setActiveTab('ref')}
           className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors ${activeTab === 'ref' ? 'text-accent-hi' : 'text-muted'}`}
         >
-          Casas
+          Ajustes
         </button>
       </div>
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Star, Trash2 } from 'lucide-react';
+import { Info, Plus, Shield, Star, Trash2 } from 'lucide-react';
 import type { RefData } from '../types/bet';
 import { formatCurrency } from '../lib/betMath';
 import { MEXICO_SPORTSBOOKS } from '../lib/ocrParser';
@@ -10,14 +10,25 @@ import {
   setPreferredSportsbook,
   type BankrollPrefs,
 } from '../lib/storage';
+import { UNIT_PCT_GUIDES } from '../components/OnboardingModal';
 import { Panel } from '../components/ui';
 
 interface RefViewProps {
   refData: RefData;
   onChange: (next: RefData) => void;
+  isAdmin?: boolean;
+  onSaveGlobalCatalog?: (
+    leagues: string[],
+    teamsByLeague: Record<string, string[]>,
+  ) => Promise<void> | void;
 }
 
-export function RefView({ refData, onChange }: RefViewProps) {
+export function RefView({
+  refData,
+  onChange,
+  isAdmin = false,
+  onSaveGlobalCatalog,
+}: RefViewProps) {
   const [newBook, setNewBook] = useState('');
   const [newBalance, setNewBalance] = useState('100');
   const [newTag, setNewTag] = useState('');
@@ -106,29 +117,43 @@ export function RefView({ refData, onChange }: RefViewProps) {
 
   function addLeague(e: React.FormEvent) {
     e.preventDefault();
+    if (!isAdmin) return;
     const l = newLeague.trim();
     if (!l || refData.leagues.includes(l)) return;
-    onChange({ ...refData, leagues: [...refData.leagues, l] });
+    const nextLeagues = [...refData.leagues, l];
+    onChange({ ...refData, leagues: nextLeagues });
+    void onSaveGlobalCatalog?.(nextLeagues, refData.teamsByLeague);
     setNewLeague('');
   }
 
   function addTeam(e: React.FormEvent) {
     e.preventDefault();
+    if (!isAdmin) return;
     const tm = newTeam.trim();
     if (!tm) return;
     const existing = refData.teamsByLeague[selectedLeague] ?? [];
     if (existing.includes(tm)) return;
+    const nextTeamsByLeague = {
+      ...refData.teamsByLeague,
+      [selectedLeague]: [...existing, tm].sort(),
+    };
     onChange({
       ...refData,
-      teamsByLeague: {
-        ...refData.teamsByLeague,
-        [selectedLeague]: [...existing, tm].sort(),
-      },
+      teamsByLeague: nextTeamsByLeague,
     });
+    void onSaveGlobalCatalog?.(refData.leagues, nextTeamsByLeague);
     setNewTeam('');
   }
 
   const totalStarting = refData.sportsbooks.reduce((s, b) => s + b.startingBalance, 0);
+  const primaryBookObj =
+    refData.sportsbooks.find((s) => s.name.toLowerCase() === preferredBook.toLowerCase()) ??
+    refData.sportsbooks[0];
+  const unitBaseAmount =
+    bankrollPrefs.basis === 'sportsbook'
+      ? (primaryBookObj?.startingBalance ?? 0)
+      : totalStarting;
+  const unitGuide = UNIT_PCT_GUIDES[bankrollPrefs.unitPct];
   const teamsInLeague = refData.teamsByLeague[selectedLeague] ?? [];
   const totalTeams = Object.values(refData.teamsByLeague).reduce((s, arr) => s + arr.length, 0);
 
@@ -159,7 +184,7 @@ export function RefView({ refData, onChange }: RefViewProps) {
             Ligas
           </div>
           <div className="num text-2xl font-bold text-ink mt-1">{refData.leagues.length}</div>
-          <div className="text-[11px] text-muted mt-0.5">Catálogo REF activo</div>
+          <div className="text-[11px] text-muted mt-0.5">Catálogo global activo</div>
         </div>
         <div className="bj-card p-4">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -312,7 +337,11 @@ export function RefView({ refData, onChange }: RefViewProps) {
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-ink">Unidad base (Flat Unit)</span>
                   <span className="num text-accent-hi font-bold">
-                    {bankrollPrefs.unitPct}% = {formatCurrency((totalStarting * bankrollPrefs.unitPct) / 100)}
+                    {bankrollPrefs.unitPct}%{' '}
+                    {bankrollPrefs.basis === 'sportsbook' && primaryBookObj
+                      ? `(${primaryBookObj.name}) `
+                      : ''}
+                    = {formatCurrency((unitBaseAmount * bankrollPrefs.unitPct) / 100)}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -343,6 +372,14 @@ export function RefView({ refData, onChange }: RefViewProps) {
                     />
                   </label>
                 </div>
+                {unitGuide && (
+                  <div className="flex items-start gap-2 rounded-xl bg-paper-2/70 border border-rule px-3 py-2 text-[11px] text-ink-2">
+                    <Info className="w-3.5 h-3.5 text-accent-hi shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                      <strong className="text-ink">{unitGuide.label}:</strong> {unitGuide.desc}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-rule">
@@ -402,6 +439,18 @@ export function RefView({ refData, onChange }: RefViewProps) {
                   </div>
                 </div>
               </div>
+
+              <p className="text-[11px] text-muted leading-relaxed">
+                {bankrollPrefs.basis === 'total' ? (
+                  <>
+                    <strong className="text-ink">Sobre Bankroll total:</strong> usa la suma de todas tus casas ({formatCurrency(totalStarting)}). Ideal si manejas todo tu dinero como un solo fondo.
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-ink">Sobre Saldo de casa:</strong> calcula la unidad solo sobre el saldo de la casa elegida (ej. {primaryBookObj?.name ?? 'tu casa'}: {formatCurrency(primaryBookObj?.startingBalance ?? 0)}). Ideal si separas presupuestos por casa.
+                  </>
+                )}
+              </p>
             </div>
           </Panel>
 
@@ -440,53 +489,64 @@ export function RefView({ refData, onChange }: RefViewProps) {
             </div>
           </Panel>
 
-          <Panel title="Ligas y Equipos" subtitle="Catálogo precargado desde la pestaña REF del Excel">
-            <div className="p-5 space-y-4">
-              <form onSubmit={addLeague} className="flex gap-2">
-                <input
-                  value={newLeague}
-                  onChange={(e) => setNewLeague(e.target.value)}
-                  placeholder="Nueva liga (ej. LigaMX, F1)"
-                  className="bj-input flex-1"
-                />
-                <button type="submit" className="bj-btn-secondary">
-                  <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Agregar liga</span>
-                </button>
-              </form>
-
-              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-rule">
-                <select
-                  value={selectedLeague}
-                  onChange={(e) => setSelectedLeague(e.target.value)}
-                  className="bj-input font-semibold"
-                >
-                  {refData.leagues.map((lg) => (
-                    <option key={lg} value={lg}>
-                      {lg} ({(refData.teamsByLeague[lg] ?? []).length})
-                    </option>
-                  ))}
-                </select>
-                <form onSubmit={addTeam} className="flex flex-1 gap-2">
+          {isAdmin && (
+            <Panel
+              title="Catálogo Global de Ligas y Equipos (Admin)"
+              subtitle="Solo visible para administradores — los cambios se sincronizan al instante para todos los usuarios"
+              action={
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-pill bg-accent-soft text-accent-hi text-[11px] font-semibold">
+                  <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                  Admin
+                </span>
+              }
+            >
+              <div className="p-5 space-y-4">
+                <form onSubmit={addLeague} className="flex gap-2">
                   <input
-                    value={newTeam}
-                    onChange={(e) => setNewTeam(e.target.value)}
-                    placeholder={`Agregar equipo a ${selectedLeague}`}
+                    value={newLeague}
+                    onChange={(e) => setNewLeague(e.target.value)}
+                    placeholder="Nueva liga global (ej. LigaMX, F1)"
                     className="bj-input flex-1"
                   />
                   <button type="submit" className="bj-btn-secondary">
-                    Agregar
+                    <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Agregar liga</span>
                   </button>
                 </form>
-              </div>
 
-              <div className="max-h-44 overflow-y-auto border border-rule rounded-xl p-3 bg-paper-2/60 text-xs text-muted leading-relaxed">
-                {teamsInLeague.length === 0
-                  ? 'Sin equipos registrados en esta liga.'
-                  : teamsInLeague.join(', ')}
+                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-rule">
+                  <select
+                    value={selectedLeague}
+                    onChange={(e) => setSelectedLeague(e.target.value)}
+                    className="bj-input font-semibold"
+                  >
+                    {refData.leagues.map((lg) => (
+                      <option key={lg} value={lg}>
+                        {lg} ({(refData.teamsByLeague[lg] ?? []).length})
+                      </option>
+                    ))}
+                  </select>
+                  <form onSubmit={addTeam} className="flex flex-1 gap-2">
+                    <input
+                      value={newTeam}
+                      onChange={(e) => setNewTeam(e.target.value)}
+                      placeholder={`Agregar equipo a ${selectedLeague}`}
+                      className="bj-input flex-1"
+                    />
+                    <button type="submit" className="bj-btn-secondary">
+                      Agregar
+                    </button>
+                  </form>
+                </div>
+
+                <div className="max-h-44 overflow-y-auto border border-rule rounded-xl p-3 bg-paper-2/60 text-xs text-muted leading-relaxed">
+                  {teamsInLeague.length === 0
+                    ? 'Sin equipos registrados en esta liga.'
+                    : teamsInLeague.join(', ')}
+                </div>
               </div>
-            </div>
-          </Panel>
+            </Panel>
+          )}
         </div>
       </div>
     </div>

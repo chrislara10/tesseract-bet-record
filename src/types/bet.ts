@@ -3,6 +3,17 @@ export type TimeFrame = 'Last_7_Days' | 'Last_30_Days' | 'All_Time';
 export type MetricKey = 'Risk' | 'Profit' | 'ROI' | 'CLV';
 export type TrendGranularity = 'Days' | 'Weeks';
 export type UserPlan = 'free' | 'pro';
+export type TransactionType = 'deposit' | 'withdrawal' | 'bonus';
+
+export interface BankrollTransaction {
+  id: string;
+  bankrollId?: string; // defaults to 'default'
+  date: string; // YYYY-MM-DD
+  sportsbook: string;
+  type: TransactionType;
+  amount: number; // positive amount; sign determined by type
+  note?: string;
+}
 
 export interface BankrollProfile {
   id: string;
@@ -92,6 +103,7 @@ export interface RefData {
   onboarded?: boolean;
   preferredSportsbook?: string;
   bankrollPrefs?: BankrollPrefs;
+  transactions?: BankrollTransaction[];
 }
 
 export interface AppState {

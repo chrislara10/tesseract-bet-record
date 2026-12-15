@@ -1,4 +1,5 @@
 import type {
+  BankrollTransaction,
   ComputedBet,
   MetricKey,
   RefData,
@@ -24,10 +25,18 @@ export interface PerformanceBucket {
 export interface SportsbookBalanceRow {
   sportsbook: string;
   startingBalance: number;
+  deposits: number;
+  withdrawals: number;
+  bonuses: number;
   settledProfit: number;
   pendingRisk: number;
   currentBalance: number;
   pctTotal: number | null;
+}
+
+export function txSignedDelta(tx: BankrollTransaction): number {
+  const amt = Math.max(0, Number(tx.amount) || 0);
+  return tx.type === 'withdrawal' ? -amt : amt;
 }
 
 export interface CompMetricCell {
@@ -158,11 +167,22 @@ export function buildLeagueProfitMatrix(bets: ComputedBet[]): {
 export function buildBankrollBySportsbook(
   bets: ComputedBet[],
   ref: RefData,
-): { currentTotal: number; startingTotal: number; rows: SportsbookBalanceRow[] } {
+  transactions: BankrollTransaction[] = [],
+): {
+  currentTotal: number;
+  startingTotal: number;
+  totalDeposits: number;
+  totalWithdrawals: number;
+  totalBonuses: number;
+  rows: SportsbookBalanceRow[];
+} {
   const startingTotal = getStartingBankroll(ref);
   const refNames = new Set(ref.sportsbooks.map((s) => s.name));
   const extraBooks = Array.from(
-    new Set(bets.map((b) => b.sportsbook).filter((sb) => sb && !refNames.has(sb))),
+    new Set([
+      ...bets.map((b) => b.sportsbook).filter((sb) => sb && !refNames.has(sb)),
+      ...transactions.map((t) => t.sportsbook).filter((sb) => sb && !refNames.has(sb)),
+    ]),
   );
 
   const allBooks = [
@@ -172,14 +192,28 @@ export function buildBankrollBySportsbook(
 
   const rowsRaw = allBooks.map((sb) => {
     const sbBets = bets.filter((b) => b.sportsbook === sb.name);
+    const sbTxs = transactions.filter((t) => t.sportsbook === sb.name);
+    const deposits = sbTxs
+      .filter((t) => t.type === 'deposit')
+      .reduce((s, t) => s + Math.max(0, Number(t.amount) || 0), 0);
+    const withdrawals = sbTxs
+      .filter((t) => t.type === 'withdrawal')
+      .reduce((s, t) => s + Math.max(0, Number(t.amount) || 0), 0);
+    const bonuses = sbTxs
+      .filter((t) => t.type === 'bonus')
+      .reduce((s, t) => s + Math.max(0, Number(t.amount) || 0), 0);
     const settledProfit = sbBets.reduce((s, b) => s + (b.profit ?? 0), 0);
     const pendingRisk = sbBets
       .filter((b) => b.result === 'Pending')
       .reduce((s, b) => s + b.betAmount, 0);
-    const currentBalance = sb.startingBalance + settledProfit - pendingRisk;
+    const currentBalance =
+      sb.startingBalance + deposits + bonuses - withdrawals + settledProfit - pendingRisk;
     return {
       sportsbook: sb.name,
       startingBalance: sb.startingBalance,
+      deposits,
+      withdrawals,
+      bonuses,
       settledProfit,
       pendingRisk,
       currentBalance,
@@ -188,12 +222,15 @@ export function buildBankrollBySportsbook(
   });
 
   const currentTotal = rowsRaw.reduce((s, r) => s + r.currentBalance, 0);
+  const totalDeposits = rowsRaw.reduce((s, r) => s + r.deposits, 0);
+  const totalWithdrawals = rowsRaw.reduce((s, r) => s + r.withdrawals, 0);
+  const totalBonuses = rowsRaw.reduce((s, r) => s + r.bonuses, 0);
   const rows = rowsRaw.map((r) => ({
     ...r,
     pctTotal: currentTotal !== 0 ? r.currentBalance / currentTotal : null,
   }));
 
-  return { currentTotal, startingTotal, rows };
+  return { currentTotal, startingTotal, totalDeposits, totalWithdrawals, totalBonuses, rows };
 }
 
 export interface BankrollTrendPoint {
@@ -204,10 +241,16 @@ export interface BankrollTrendPoint {
   bySportsbook: Record<string, number>;
 }
 
-export function getLatestBetDate(bets: ComputedBet[]): string {
+export function getLatestBetDate(
+  bets: ComputedBet[],
+  transactions: BankrollTransaction[] = [],
+): string {
   let max = '';
   for (const b of bets) {
     if (b.betDate && b.betDate > max) max = b.betDate;
+  }
+  for (const t of transactions) {
+    if (t.date && t.date > max) max = t.date;
   }
   return max || new Date().toISOString().slice(0, 10);
 }
@@ -218,9 +261,10 @@ export function buildBankrollTrend(
   granularity: TrendGranularity,
   count: number,
   selectedBooks: string[],
+  transactions: BankrollTransaction[] = [],
 ): BankrollTrendPoint[] {
   const safeCount = Math.max(1, Math.min(365, Math.floor(count || 30)));
-  const anchorDate = getLatestBetDate(bets);
+  const anchorDate = getLatestBetDate(bets, transactions);
   const activeBooks =
     selectedBooks.length > 0 ? selectedBooks : ref.sportsbooks.map((s) => s.name);
 
@@ -241,11 +285,14 @@ export function buildBankrollTrend(
     for (const book of activeBooks) {
       const start = startingMap.get(book) ?? 0;
       const upTo = bets.filter((b) => b.sportsbook === book && b.betDate <= d);
+      const txDelta = transactions
+        .filter((t) => t.sportsbook === book && t.date <= d)
+        .reduce((s, t) => s + txSignedDelta(t), 0);
       const profit = upTo.reduce((s, b) => s + (b.profit ?? 0), 0);
       const pending = upTo
         .filter((b) => b.result === 'Pending')
         .reduce((s, b) => s + b.betAmount, 0);
-      const val = start + profit - pending;
+      const val = start + txDelta + profit - pending;
       bySportsbook[book] = Number(val.toFixed(2));
       total += val;
     }

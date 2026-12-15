@@ -10,11 +10,24 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import type { BankrollPrefs, BankrollProfile, Bet, RefData, UserPlan } from '../types/bet';
+import type {
+  BankrollPrefs,
+  BankrollProfile,
+  BankrollTransaction,
+  Bet,
+  RefData,
+  UserPlan,
+} from '../types/bet';
 import { db } from './firebase';
 
 export const FREE_MAX_BANKROLLS = 2;
 export const FREE_MAX_AI_SCANS_PER_MONTH = 5;
+export const ADMIN_EMAILS = ['chrislara0@gmail.com'] as const;
+
+export function isAdminEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  return ADMIN_EMAILS.includes(email.trim().toLowerCase() as (typeof ADMIN_EMAILS)[number]);
+}
 
 export function getCurrentMonthKey(): string {
   return new Date().toISOString().slice(0, 7); // YYYY-MM
@@ -213,6 +226,9 @@ export function subscribeUserRef(
       raw.bankrollPrefs && typeof raw.bankrollPrefs === 'object'
         ? (raw.bankrollPrefs as BankrollPrefs)
         : undefined;
+    const transactions = Array.isArray(raw.transactions)
+      ? (raw.transactions as BankrollTransaction[])
+      : undefined;
     onData(
       {
         sportsbooks: Array.isArray(raw.sportsbooks) ? raw.sportsbooks : defaultRef.sportsbooks,
@@ -227,6 +243,7 @@ export function subscribeUserRef(
         preferredSportsbook:
           typeof raw.preferredSportsbook === 'string' ? raw.preferredSportsbook : undefined,
         bankrollPrefs,
+        transactions,
         // Keep the 1,765-team static catalog bundled locally to keep Firestore docs tiny (~1 KB)
         teamsByLeague: defaultRef.teamsByLeague,
       },
@@ -252,5 +269,52 @@ export async function saveUserRef(uid: string, ref: RefData): Promise<void> {
   if (typeof ref.onboarded === 'boolean') payload.onboarded = ref.onboarded;
   if (ref.preferredSportsbook) payload.preferredSportsbook = ref.preferredSportsbook;
   if (ref.bankrollPrefs) payload.bankrollPrefs = ref.bankrollPrefs;
+  if (Array.isArray(ref.transactions)) payload.transactions = ref.transactions;
   await setDoc(refDoc, payload);
+}
+
+export interface GlobalSportsCatalog {
+  leagues: string[];
+  teamsByLeague: Record<string, string[]>;
+}
+
+export function subscribeGlobalCatalog(
+  onData: (catalog: GlobalSportsCatalog) => void,
+): Unsubscribe {
+  if (!db) return () => {};
+  const catalogRef = doc(db, 'catalog', 'sports');
+  return onSnapshot(
+    catalogRef,
+    (snap) => {
+      if (!snap.exists()) return;
+      const raw = snap.data();
+      const leagues = Array.isArray(raw.leagues)
+        ? raw.leagues.filter((x): x is string => typeof x === 'string')
+        : [];
+      const teamsByLeague =
+        raw.teamsByLeague && typeof raw.teamsByLeague === 'object'
+          ? (raw.teamsByLeague as Record<string, string[]>)
+          : {};
+      if (leagues.length > 0 || Object.keys(teamsByLeague).length > 0) {
+        onData({ leagues, teamsByLeague });
+      }
+    },
+    () => {
+      // Ignore permission/offline errors gracefully and fall back to bundled seedData catalog
+    },
+  );
+}
+
+export async function saveGlobalCatalog(
+  catalog: GlobalSportsCatalog,
+  adminEmail: string,
+): Promise<void> {
+  if (!db) return;
+  const catalogRef = doc(db, 'catalog', 'sports');
+  await setDoc(catalogRef, {
+    leagues: catalog.leagues,
+    teamsByLeague: catalog.teamsByLeague,
+    updatedBy: adminEmail,
+    updatedAt: serverTimestamp(),
+  });
 }

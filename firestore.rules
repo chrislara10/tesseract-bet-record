@@ -65,6 +65,7 @@ rules_version = '2';
 //   - preferredSportsbook: string | null (<= 60 chars) - Default sportsbook selection
 //   - bankrollPrefs: map | null - Synced staking prefs ({ unitPct: number (0..25], basis: 'total'|'sportsbook', defaultStrategy: 'flat'|'kelly' })
 //   - bankrolls: list | null (<= 2 items for free tier, <= 50 items for pro tier) - Multi-bankroll profiles
+//   - transactions: list | null (<= 500 items) - Bankroll cash transactions (deposits, withdrawals, bonuses)
 //   - updatedAt: timestamp | null - Last updated server timestamp
 //
 // Collection: users/{userId}/usage
@@ -72,6 +73,14 @@ rules_version = '2';
 // Fields (backend/Admin SDK only):
 //   - aiScans: number - Monthly AI vision scan usage counter
 //   - updatedAt: timestamp - Last counter increment timestamp
+//
+// Collection: catalog
+// Document ID: 'sports' (global read-only sports catalog for signed-in users; admin-managed)
+// Fields (optional subset allowed):
+//   - leagues: list | null (<= 100 items) - Global leagues list
+//   - teamsByLeague: map | null (<= 100 entries) - League -> team list lookup
+//   - updatedAt: timestamp | null - Last updated server timestamp
+//   - updatedBy: string | null (<= 160 chars) - Admin identifier who last updated the catalog
 //
 // ===============================================================
 
@@ -88,6 +97,12 @@ service cloud.firestore {
 
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        request.auth.token.email == 'chrislara0@gmail.com' &&
+        request.auth.token.email_verified == true;
     }
 
     function hasRequiredFields(data, fields) {
@@ -300,6 +315,7 @@ service cloud.firestore {
           'preferredSportsbook',
           'bankrollPrefs',
           'bankrolls',
+          'transactions',
           'updatedAt'
         ]) &&
         isOptionalList(data, 'sportsbooks', 100) &&
@@ -314,7 +330,22 @@ service cloud.firestore {
         isOptionalString(data, 'preferredSportsbook', 60) &&
         isValidBankrollPrefs(data) &&
         isValidBankrolls(userId, data) &&
+        isOptionalList(data, 'transactions', 500) &&
         isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    // Validates global sports catalog document at catalog/sports.
+    function isValidSportsCatalog(data) {
+      return hasOnlyAllowedFields(data, [
+          'leagues',
+          'teamsByLeague',
+          'updatedAt',
+          'updatedBy'
+        ]) &&
+        isOptionalList(data, 'leagues', 100) &&
+        isOptionalMap(data, 'teamsByLeague', 100) &&
+        isOptionalTimestamp(data, 'updatedAt') &&
+        isOptionalString(data, 'updatedBy', 160);
     }
 
     // ===============================================================
@@ -402,6 +433,19 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow write: if false;
       }
+    }
+
+    // Global sports catalog (readable by any signed-in user; admin create/update only)
+    match /catalog/sports {
+      allow read: if isAuthenticated();
+
+      allow create: if isAdmin() &&
+        isValidSportsCatalog(request.resource.data);
+
+      allow update: if isAdmin() &&
+        isValidSportsCatalog(request.resource.data);
+
+      allow delete: if false;
     }
 
     // Default deny all other paths
