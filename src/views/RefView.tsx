@@ -25,14 +25,17 @@ export function RefView({ refData, onChange }: RefViewProps) {
   const [selectedLeague, setSelectedLeague] = useState(refData.leagues[0] ?? 'NBA');
   const [newTeam, setNewTeam] = useState('');
   const [preferredBook, setPreferredBookState] = useState(
-    () => getPreferredSportsbook() || refData.sportsbooks[0]?.name || '',
+    () => refData.preferredSportsbook || getPreferredSportsbook() || refData.sportsbooks[0]?.name || '',
   );
-  const [bankrollPrefs, setBankrollPrefs] = useState<BankrollPrefs>(() => getBankrollPrefs());
+  const [bankrollPrefs, setBankrollPrefs] = useState<BankrollPrefs>(
+    () => refData.bankrollPrefs ?? getBankrollPrefs(),
+  );
 
   function updatePrefs(patch: Partial<BankrollPrefs>) {
     setBankrollPrefs((prev) => {
       const next = { ...prev, ...patch };
       saveBankrollPrefs(next);
+      onChange({ ...refData, bankrollPrefs: next });
       return next;
     });
   }
@@ -47,7 +50,7 @@ export function RefView({ refData, onChange }: RefViewProps) {
       const rest = refData.sportsbooks.filter(
         (s) => s.name.toLowerCase() !== name.toLowerCase(),
       );
-      onChange({ ...refData, sportsbooks: [target, ...rest] });
+      onChange({ ...refData, sportsbooks: [target, ...rest], preferredSportsbook: name });
     }
   }
 

@@ -37,22 +37,32 @@ import {
 } from '../lib/ocrParser';
 import {
   getGeminiApiKey,
+  isCloudAiProxyConfigured,
+  PaywallRequiredError,
+  scanBetSlipViaProxy,
   scanBetSlipWithGemini,
   setGeminiApiKey,
 } from '../lib/geminiScanner';
+import { auth } from '../lib/firebase';
+import { FREE_MAX_AI_SCANS_PER_MONTH } from '../lib/cloudStore';
 import {
   getBankrollPrefs,
   getPreferredSportsbook,
   setPreferredSportsbook,
 } from '../lib/storage';
+import type { PaywallReason } from './PaywallModal';
 
 interface BetModalProps {
   refData: RefData;
   initialBet?: Bet | null;
   initialMode?: 'manual' | 'scan';
+  activeBankrollId?: string;
   currentBankroll?: number;
   sportsbookBalances?: Record<string, number>;
   winStreak?: number;
+  userPlan?: 'free' | 'pro';
+  aiScansUsed?: number;
+  onPaywallRequired?: (reason: PaywallReason, onFallbackLocalOcr?: () => void) => void;
   onSave: (bet: Bet) => void;
   onClose: () => void;
 }
@@ -93,15 +103,22 @@ export function BetModal({
   refData,
   initialBet,
   initialMode = 'manual',
+  activeBankrollId = 'default',
   currentBankroll = 0,
   sportsbookBalances = {},
   winStreak = 0,
+  userPlan = 'free',
+  aiScansUsed = 0,
+  onPaywallRequired,
   onSave,
   onClose,
 }: BetModalProps) {
   const today = new Date().toISOString().slice(0, 10);
   const [mode, setMode] = useState<'manual' | 'scan'>(initialBet ? 'manual' : initialMode);
-  const bankrollPrefs = useMemo(() => getBankrollPrefs(), []);
+  const bankrollPrefs = useMemo(
+    () => refData.bankrollPrefs ?? getBankrollPrefs(),
+    [refData.bankrollPrefs],
+  );
   const [betTiming, setBetTiming] = useState<'placed' | 'planning'>(
     initialBet || initialMode === 'scan' ? 'placed' : 'planning',
   );
@@ -272,6 +289,36 @@ export function BetModal({
     setScanImageUrl(url);
 
     const activeKey = (overrideKey ?? geminiKey).trim();
+    const useCloudProxy = Boolean(isCloudAiProxyConfigured && auth?.currentUser && !forceLocal);
+
+    if (useCloudProxy) {
+      if (userPlan !== 'pro' && aiScansUsed >= FREE_MAX_AI_SCANS_PER_MONTH) {
+        setScanning(false);
+        onPaywallRequired?.('ai_scans', () => void runOcr(file, '', true));
+        return;
+      }
+      setScanEngine('gemini');
+      try {
+        setScanProgress(45);
+        const token = await auth!.currentUser!.getIdToken();
+        const parsed = await scanBetSlipViaProxy(file, token, refData);
+        setScanResult(parsed);
+        applyParsedToForm(parsed);
+        setScanProgress(100);
+        setScanning(false);
+        return;
+      } catch (err) {
+        if (err instanceof PaywallRequiredError) {
+          setScanning(false);
+          onPaywallRequired?.('ai_scans', () => void runOcr(file, '', true));
+          return;
+        }
+        const msg = err instanceof Error ? err.message : 'Error en servidor IA';
+        setScanError(`Error en IA Visión: ${msg}`);
+        setScanning(false);
+        return;
+      }
+    }
 
     if (activeKey && !forceLocal) {
       setScanEngine('gemini');
@@ -387,6 +434,7 @@ export function BetModal({
 
     onSave({
       id: initialBet?.id ?? `bet-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      bankrollId: initialBet?.bankrollId ?? activeBankrollId,
       betDate,
       sportsbook: cleanSportsbook,
       league,

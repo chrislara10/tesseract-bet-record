@@ -18,18 +18,32 @@ Todo corre en el **plan Spark gratuito de Firebase (\$0/mes, sin tarjeta)** + **
 2. Pega tus 6 valores `VITE_FIREBASE_*` en `.env.local`.
 3. *(Opcional)* Obtén tu API Key gratuita de Gemini en https://aistudio.google.com/apikey y pégala en `VITE_GEMINI_API_KEY` (o déjala vacía para que cada amigo pegue la suya en el modal de **Escanear**).
 
-## 3. Subir las reglas privadas y publicar la app (1 comando)
-Las reglas en `firestore.rules` bloquean estrictamente el acceso cruzado: **cada usuario solo puede leer y escribir `users/{su_uid}/bets/*` y `users/{su_uid}/config/ref`**, y los campos de suscripción (`plan`, `stripeCustomerId`, `subscriptionStatus`) quedan protegidos contra edición del cliente para cuando monetices.
+## 3. Subir las reglas privadas y publicar la app en Spark (\$0)
+Las reglas en `firestore.rules` bloquean estrictamente el acceso cruzado: **cada usuario solo puede leer y escribir `users/{su_uid}/bets/*` y `users/{su_uid}/config/ref`**, limitan el plan gratis a **máx. 2 bankrolls**, y bloquean en cliente `plan`, `stripeCustomerId`, `subscriptionStatus` y `usage/{YYYY-MM}`.
 
 ```powershell
 npx -y firebase-tools@latest login
 npx -y firebase-tools@latest use --add
 npm run build
-npx -y firebase-tools@latest deploy
+npx -y firebase-tools@latest deploy --only hosting,firestore
 ```
 
-Al terminar, Firebase te da tu URL HTTPS (`https://tu-proyecto.web.app`) lista para compartir con tus amigos.
+Al terminar, Firebase te da tu URL HTTPS (`https://tu-proyecto.web.app`) lista para compartir con tus amigos. Para regalarle **PRO** a un amigo beta, edita `users/{su_uid}` en Firestore Console y agrega `plan: "pro"`.
 
-## 4. Camino a monetización (cuando valides con tus amigos)
-- **Plan Pro / límites:** agrega Stripe Checkout + una Cloud Function (webhook) que actualice `users/{uid}.plan = "pro"` (el cliente ya no puede falsificar ese campo gracias a `firestore.rules`).
-- **Protección de Gemini API Key:** al pasar a producción pública, mueve la llamada de `geminiScanner.ts` a Firebase AI Logic o una Cloud Function para no exponer la key en el cliente y aplicar cuotas por plan (`free` vs `pro`).
+## 4. Etapa 2: Activar cobros con Stripe y proxy IA (`functions/`)
+Cuando valides con tus amigos y quieras monetizar (plan Blaze pago por uso):
+1. Instala dependencias y compila `functions/`:
+   ```powershell
+   cd functions
+   npm install
+   npm run build
+   cd ..
+   ```
+2. Guarda los secretos en Firebase Secret Manager:
+   ```powershell
+   npx -y firebase-tools@latest functions:secrets:set GEMINI_API_KEY
+   npx -y firebase-tools@latest functions:secrets:set STRIPE_SECRET_KEY
+   npx -y firebase-tools@latest functions:secrets:set STRIPE_WEBHOOK_SECRET
+   npx -y firebase-tools@latest functions:secrets:set STRIPE_PRO_PRICE_ID
+   ```
+3. Despliega `functions` (`scanBetSlip`, `createCheckoutSession`, `stripeWebhook`), pega la URL base en `VITE_FUNCTIONS_URL` dentro de `.env.local` y vuelve a correr `npm run build` + `firebase deploy --only hosting`.

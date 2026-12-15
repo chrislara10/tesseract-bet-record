@@ -2,31 +2,55 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   Camera,
+  ChevronDown,
   Cloud,
+  Crown,
   Download,
   LogOut,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
   Trash,
   Upload,
 } from 'lucide-react';
-import type { AppState, Bet, BetResult, RefData } from './types/bet';
+import type {
+  AppState,
+  BankrollPrefs,
+  BankrollProfile,
+  Bet,
+  BetResult,
+  RefData,
+  SportsbookRef,
+  UserPlan,
+} from './types/bet';
 import { computeBets, formatCurrency, getCurrentWinStreak } from './lib/betMath';
 import { buildBankrollBySportsbook } from './lib/analytics';
-import { clearBetsOnly, getSeedState, loadState, saveState } from './lib/storage';
+import {
+  clearBetsOnly,
+  getSeedState,
+  loadState,
+  saveBankrollPrefs,
+  saveState,
+  setPreferredSportsbook,
+} from './lib/storage';
 import { exportToCsv, exportToXlsx, parseWorkbookBuffer } from './lib/excelIO';
 import { auth, isFirebaseConfigured } from './lib/firebase';
 import {
   deleteUserBet,
   ensureUserProfile,
+  FREE_MAX_BANKROLLS,
   saveUserBet,
   saveUserBetsBatch,
   saveUserRef,
   subscribeUserBets,
+  subscribeUserProfile,
   subscribeUserRef,
+  subscribeUserUsage,
 } from './lib/cloudStore';
 import { AuthGate } from './components/AuthGate';
 import { BetModal } from './components/BetModal';
+import { OnboardingModal } from './components/OnboardingModal';
+import { PaywallModal, type PaywallReason } from './components/PaywallModal';
 import { SummaryView } from './views/SummaryView';
 import { BetLogView } from './views/BetLogView';
 import { BankrollTrendedView } from './views/BankrollTrendedView';
@@ -64,8 +88,19 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(!isFirebaseConfigured);
   const [demoMode, setDemoMode] = useState(false);
+  const [userPlan, setUserPlan] = useState<UserPlan>('free');
+  const [aiScansUsed, setAiScansUsed] = useState(0);
 
   const [state, setState] = useState<AppState>(() => loadState());
+  const [activeBankrollId, setActiveBankrollId] = useState('default');
+  const [bankrollMenuOpen, setBankrollMenuOpen] = useState(false);
+  const [newBankrollName, setNewBankrollName] = useState('');
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [paywallState, setPaywallState] = useState<{
+    reason: PaywallReason;
+    onFallbackLocalOcr?: () => void;
+  } | null>(null);
+
   const [activeTab, setActiveTab] = useState<TabId>('summary');
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'manual' | 'scan'>('manual');
@@ -76,6 +111,18 @@ export default function App() {
 
   const cloudActive = Boolean(isFirebaseConfigured && user && !demoMode);
 
+  const bankrolls: BankrollProfile[] = useMemo(() => {
+    if (state.ref.bankrolls && state.ref.bankrolls.length > 0) {
+      return state.ref.bankrolls;
+    }
+    return [{ id: 'default', name: 'Principal', createdAt: '2026-01-01' }];
+  }, [state.ref.bankrolls]);
+
+  const activeBankroll = useMemo(
+    () => bankrolls.find((b) => b.id === activeBankrollId) ?? bankrolls[0],
+    [bankrolls, activeBankrollId],
+  );
+
   // Firebase Auth listener
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) return;
@@ -85,6 +132,10 @@ export default function App() {
       if (nextUser) {
         setDemoMode(false);
         void ensureUserProfile(nextUser);
+      } else {
+        setUserPlan('free');
+        setAiScansUsed(0);
+        setShowOnboarding(false);
       }
     });
   }, []);
@@ -93,15 +144,24 @@ export default function App() {
   useEffect(() => {
     if (!cloudActive || !user) return;
     const defaultRef = getSeedState().ref;
+    const unsubProfile = subscribeUserProfile(user.uid, (p) => setUserPlan(p.plan));
+    const unsubUsage = subscribeUserUsage(user.uid, (scans) => setAiScansUsed(scans));
     const unsubBets = subscribeUserBets(
       user.uid,
       (bets) => setState((prev) => ({ ...prev, bets })),
       () => notify('Error al sincronizar tus apuestas con la nube.'),
     );
-    const unsubRef = subscribeUserRef(user.uid, defaultRef, (ref) =>
-      setState((prev) => ({ ...prev, ref })),
-    );
+    const unsubRef = subscribeUserRef(user.uid, defaultRef, (ref, existsInCloud) => {
+      setState((prev) => ({ ...prev, ref }));
+      if (ref.bankrollPrefs) saveBankrollPrefs(ref.bankrollPrefs);
+      if (ref.preferredSportsbook) setPreferredSportsbook(ref.preferredSportsbook);
+      if (!existsInCloud || ref.onboarded === false) {
+        setShowOnboarding(true);
+      }
+    });
     return () => {
+      unsubProfile();
+      unsubUsage();
       unsubBets();
       unsubRef();
     };
@@ -117,9 +177,14 @@ export default function App() {
     window.setTimeout(() => setToast(null), 3200);
   }
 
+  const bankrollBets = useMemo(() => {
+    const targetId = activeBankroll?.id ?? 'default';
+    return state.bets.filter((b) => (b.bankrollId ?? 'default') === targetId);
+  }, [state.bets, activeBankroll]);
+
   const computedBets = useMemo(
-    () => computeBets(state.bets, state.ref),
-    [state.bets, state.ref],
+    () => computeBets(bankrollBets, state.ref),
+    [bankrollBets, state.ref],
   );
   const bankrollSummary = useMemo(
     () => buildBankrollBySportsbook(computedBets, state.ref),
@@ -205,6 +270,58 @@ export default function App() {
     }
   }
 
+  function handleCreateBankroll(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanName = newBankrollName.trim();
+    if (!cleanName) return;
+    if (userPlan !== 'pro' && bankrolls.length >= FREE_MAX_BANKROLLS) {
+      setBankrollMenuOpen(false);
+      setPaywallState({ reason: 'bankrolls' });
+      return;
+    }
+    const created: BankrollProfile = {
+      id: `br-${Date.now().toString(36)}`,
+      name: cleanName.slice(0, 40),
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    const nextRef: RefData = {
+      ...state.ref,
+      bankrolls: [...bankrolls, created],
+    };
+    handleRefChange(nextRef);
+    setActiveBankrollId(created.id);
+    setNewBankrollName('');
+    setBankrollMenuOpen(false);
+    notify(`Bankroll "${created.name}" creado`);
+  }
+
+  function handleOnboardingComplete(payload: {
+    bankrollName: string;
+    sportsbooks: SportsbookRef[];
+    prefs: BankrollPrefs;
+  }) {
+    const firstBook = payload.sportsbooks[0]?.name ?? '';
+    if (firstBook) setPreferredSportsbook(firstBook);
+    saveBankrollPrefs(payload.prefs);
+    const firstBankroll: BankrollProfile = {
+      id: 'default',
+      name: payload.bankrollName,
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    const nextRef: RefData = {
+      ...state.ref,
+      sportsbooks: payload.sportsbooks,
+      bankrolls: [firstBankroll],
+      onboarded: true,
+      preferredSportsbook: firstBook || undefined,
+      bankrollPrefs: payload.prefs,
+    };
+    handleRefChange(nextRef);
+    setActiveBankrollId('default');
+    setShowOnboarding(false);
+    notify('Tu cuenta en WARDEN está lista');
+  }
+
   async function handleFileImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -252,18 +369,103 @@ export default function App() {
       {/* Digital Banking Frosted Sticky Top Bar */}
       <header className="sticky top-0 z-30 bg-[#0a1628]/88 backdrop-blur-xl border-b border-rule">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          {/* Brand */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0052cc] to-[#6554c0] text-white flex items-center justify-center font-display font-bold text-base shadow-[0_4px_16px_rgba(0,82,204,0.45)]">
-              W
+          {/* Brand + Multi-Bankroll Switcher */}
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0052cc] to-[#6554c0] text-white flex items-center justify-center font-display font-bold text-base shadow-[0_4px_16px_rgba(0,82,204,0.45)]">
+                W
+              </div>
+              <div className="leading-tight">
+                <div className="font-display font-bold text-base tracking-[0.08em] text-ink flex items-center gap-1.5">
+                  <span>
+                    WAR<span className="nb-gradient-text">DEN</span>
+                  </span>
+                  {userPlan === 'pro' && (
+                    <span className="px-1.5 py-0.5 rounded-pill text-[9px] font-bold bg-gradient-to-r from-[#0052cc] to-[#6554c0] text-white tracking-wider">
+                      PRO
+                    </span>
+                  )}
+                </div>
+                <div className="num text-[11px] font-bold text-success">
+                  {formatCurrency(bankrollSummary.currentTotal)}
+                </div>
+              </div>
             </div>
-            <div className="leading-tight">
-              <div className="font-display font-bold text-base tracking-[0.08em] text-ink">
-                WAR<span className="nb-gradient-text">DEN</span>
-              </div>
-              <div className="num text-[11px] font-bold text-success">
-                {formatCurrency(bankrollSummary.currentTotal)}
-              </div>
+
+            {/* Bankroll Switcher Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setBankrollMenuOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-paper-2/90 border border-rule text-xs font-semibold text-ink-2 hover:text-ink hover:border-white/25 transition-colors cursor-pointer"
+                title="Cambiar o crear Bankroll"
+              >
+                <span className="max-w-[96px] truncate">{activeBankroll.name}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+              </button>
+
+              {bankrollMenuOpen && (
+                <div className="bj-card-solid absolute left-0 mt-2 w-64 p-2.5 z-40 space-y-2">
+                  <div className="flex items-center justify-between px-1.5 text-[11px] text-muted">
+                    <span className="font-semibold">Mis Bankrolls</span>
+                    <span className="num">
+                      {userPlan === 'pro'
+                        ? `${bankrolls.length} · PRO`
+                        : `${bankrolls.length}/${FREE_MAX_BANKROLLS} gratis`}
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    {bankrolls.map((br) => {
+                      const active = br.id === activeBankroll.id;
+                      return (
+                        <button
+                          key={br.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveBankrollId(br.id);
+                            setBankrollMenuOpen(false);
+                          }}
+                          className={`w-full px-3 py-2 rounded-xl text-left text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-accent-soft text-accent-hi border border-accent/35'
+                              : 'text-ink-2 hover:bg-paper-2'
+                          }`}
+                        >
+                          <span className="truncate">{br.name}</span>
+                          {active && <span className="text-[10px]">Activo</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <form
+                    onSubmit={handleCreateBankroll}
+                    className="pt-2 border-t border-rule flex items-center gap-1.5"
+                  >
+                    <input
+                      value={newBankrollName}
+                      onChange={(e) => setNewBankrollName(e.target.value)}
+                      placeholder="Nuevo bankroll..."
+                      className="bj-input flex-1 text-xs min-h-[34px] py-1"
+                      maxLength={40}
+                    />
+                    <button
+                      type="submit"
+                      className="bj-btn-primary text-xs min-h-[34px] px-2.5"
+                      title={
+                        userPlan !== 'pro' && bankrolls.length >= FREE_MAX_BANKROLLS
+                          ? 'Requiere WARDEN PRO'
+                          : 'Crear bankroll'
+                      }
+                    >
+                      {userPlan !== 'pro' && bankrolls.length >= FREE_MAX_BANKROLLS ? (
+                        <Crown className="w-3.5 h-3.5 text-[#ffab00]" aria-hidden="true" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  </form>
+                </div>
+              )}
             </div>
           </div>
 
@@ -288,7 +490,7 @@ export default function App() {
                   {t.label}
                   {t.id === 'betlog' && (
                     <span className="ml-1.5 num text-[10px] px-1.5 py-0.5 rounded-pill bg-accent-soft text-accent-hi">
-                      {state.bets.length}
+                      {bankrollBets.length}
                     </span>
                   )}
                 </button>
@@ -351,6 +553,31 @@ export default function App() {
                     <Download className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
                     <span>Exportar Bet Log (.csv)</span>
                   </button>
+                  <div className="my-1.5 border-t border-rule" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setShowOnboarding(true);
+                    }}
+                    className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-ink hover:bg-paper-2 cursor-pointer whitespace-nowrap"
+                  >
+                    <SlidersHorizontal className="w-4 h-4 text-accent-hi shrink-0" aria-hidden="true" />
+                    <span>Configurar casas / Onboarding</span>
+                  </button>
+                  {userPlan !== 'pro' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setPaywallState({ reason: 'upgrade' });
+                      }}
+                      className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-[#ffab00] font-semibold hover:bg-paper-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <Crown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Actualizar a WARDEN PRO</span>
+                    </button>
+                  )}
                   <div className="my-1.5 border-t border-rule" />
                   <button
                     type="button"
@@ -554,14 +781,40 @@ export default function App() {
           refData={state.ref}
           initialBet={editingBet}
           initialMode={modalMode}
+          activeBankrollId={activeBankroll.id}
           currentBankroll={bankrollSummary.currentTotal}
           sportsbookBalances={sportsbookBalances}
           winStreak={winStreak}
+          userPlan={userPlan}
+          aiScansUsed={aiScansUsed}
+          onPaywallRequired={(reason, onFallbackLocalOcr) =>
+            setPaywallState({ reason, onFallbackLocalOcr })
+          }
           onSave={handleSaveBet}
           onClose={() => {
             setModalOpen(false);
             setEditingBet(null);
           }}
+        />
+      )}
+
+      {showOnboarding && (
+        <OnboardingModal
+          onComplete={handleOnboardingComplete}
+          onSkipDemo={() => {
+            handleRefChange({ ...state.ref, onboarded: true });
+            setShowOnboarding(false);
+          }}
+        />
+      )}
+
+      {paywallState && (
+        <PaywallModal
+          reason={paywallState.reason}
+          aiScansUsed={aiScansUsed}
+          bankrollCount={bankrolls.length}
+          onClose={() => setPaywallState(null)}
+          onFallbackLocalOcr={paywallState.onFallbackLocalOcr}
         />
       )}
 

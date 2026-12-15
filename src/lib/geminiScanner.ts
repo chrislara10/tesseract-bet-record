@@ -5,6 +5,20 @@ import { formatLegsSummary, type ParsedBetSlip } from './ocrParser';
 const GEMINI_KEY_STORAGE = 'bettracker.gemini_api_key';
 export const GEMINI_VISION_MODEL = 'gemini-4-hydrogen';
 
+export const FUNCTIONS_BASE_URL = (
+  import.meta.env.VITE_FUNCTIONS_URL as string | undefined
+)?.trim() || '';
+
+export const isCloudAiProxyConfigured = Boolean(FUNCTIONS_BASE_URL);
+
+export class PaywallRequiredError extends Error {
+  readonly code = 'PAYWALL_REQUIRED';
+  constructor(message = 'Alcanzaste el límite de escaneos IA gratis de este mes.') {
+    super(message);
+    this.name = 'PaywallRequiredError';
+  }
+}
+
 export function getGeminiApiKey(): string {
   try {
     const saved = localStorage.getItem(GEMINI_KEY_STORAGE)?.trim();
@@ -164,51 +178,7 @@ function extractJsonObject(text: string): GeminiSlipResponse {
   return JSON.parse(candidate) as GeminiSlipResponse;
 }
 
-/**
- * Analyzes a sportsbook bet-slip screenshot using Gemini Vision (gemini-4-hydrogen)
- * with structured JSON output. Reads visual icons (green checks, red X, sport balls),
- * multi-leg parlays, Same Game Parlays, and exact decimals across any sportsbook.
- */
-export async function scanBetSlipWithGemini(
-  file: File,
-  apiKey: string,
-  ref: RefData,
-): Promise<ParsedBetSlip> {
-  const { data, mimeType } = await fileToBase64(file);
-  const ai = new GoogleGenAI({ apiKey });
-
-  const leaguesHint = ref.leagues.slice(0, 15).join(', ');
-  const prompt = [
-    'You are an expert sports betting slip parser. Analyze this bet slip screenshot and return ONLY valid JSON matching the schema.',
-    'Rules:',
-    '1. Read visual status icons: green checkmark = Win, red X = Loss, gray/void = Push, open/clock/no icon = Pending.',
-    '2. Read sport ball icons (basketball = NBA, football = NFL, baseball = MLB, soccer ball = Soccer) to determine `league`.',
-    '3. If the ticket has 2 or more selections ("Apuesta Combinada", "Parlay", "Creador de Apuestas", "Same Game Parlay"), put EVERY unique selection into `legs[]` with its exact decimal line (e.g. 22.5, 0.5), matchup, leg odds, and leg status. Do NOT repeat or duplicate any leg.',
-    '4. If it is a single straight bet, set `legs` to an empty array `[]`.',
-    '5. Top-level `odds` MUST be the overall ticket American odds (e.g. +205 -> 205, +186 -> 186). Convert decimal odds to American integers.',
-    '6. `betAmount` MUST be the stake/wager risked ("Importe", "Importe del retiro de fondo", "Apuesta", "Stake"), NOT the payout.',
-    `Known leagues in this tracker: ${leaguesHint}.`,
-  ].join('\n');
-
-  const interaction = await ai.interactions.create({
-    model: GEMINI_VISION_MODEL,
-    store: false,
-    input: [
-      { type: 'text', text: prompt },
-      { type: 'image', data, mime_type: mimeType },
-    ],
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: SLIP_JSON_SCHEMA,
-    },
-  });
-
-  const rawText = interaction.output_text || '';
-  if (!rawText.trim()) {
-    throw new Error('Gemini devolvió una respuesta vacía.');
-  }
-
+function normalizeGeminiResponse(rawText: string): ParsedBetSlip {
   const parsedJson = extractJsonObject(rawText);
 
   const seenLegs = new Set<string>();
@@ -267,4 +237,85 @@ export async function scanBetSlipWithGemini(
     detectedFields,
     rawText,
   };
+}
+
+/**
+ * Calls WARDEN's Cloud Function proxy (`scanBetSlip`) with the user's Firebase ID Token.
+ * Enforces monthly free-tier quota (5 scans/mo) on the server and keeps GEMINI_API_KEY secret.
+ */
+export async function scanBetSlipViaProxy(
+  file: File,
+  idToken: string,
+  ref: RefData,
+): Promise<ParsedBetSlip> {
+  const { data, mimeType } = await fileToBase64(file);
+  const res = await fetch(`${FUNCTIONS_BASE_URL.replace(/\/$/, '')}/scanBetSlip`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      imageBase64: data,
+      mimeType,
+      leagues: ref.leagues.slice(0, 15),
+    }),
+  });
+
+  if (res.status === 402) {
+    throw new PaywallRequiredError();
+  }
+  const payload = (await res.json()) as { rawText?: string; error?: string };
+  if (!res.ok || !payload.rawText) {
+    throw new Error(payload.error || `Error del servidor (${res.status}).`);
+  }
+  return normalizeGeminiResponse(payload.rawText);
+}
+
+/**
+ * Analyzes a sportsbook bet-slip screenshot using Gemini Vision (gemini-4-hydrogen)
+ * with structured JSON output. Reads visual icons (green checks, red X, sport balls),
+ * multi-leg parlays, Same Game Parlays, and exact decimals across any sportsbook.
+ */
+export async function scanBetSlipWithGemini(
+  file: File,
+  apiKey: string,
+  ref: RefData,
+): Promise<ParsedBetSlip> {
+  const { data, mimeType } = await fileToBase64(file);
+  const ai = new GoogleGenAI({ apiKey });
+
+  const leaguesHint = ref.leagues.slice(0, 15).join(', ');
+  const prompt = [
+    'You are an expert sports betting slip parser. Analyze this bet slip screenshot and return ONLY valid JSON matching the schema.',
+    'Rules:',
+    '1. Read visual status icons: green checkmark = Win, red X = Loss, gray/void = Push, open/clock/no icon = Pending.',
+    '2. Read sport ball icons (basketball = NBA, football = NFL, baseball = MLB, soccer ball = Soccer) to determine `league`.',
+    '3. If the ticket has 2 or more selections ("Apuesta Combinada", "Parlay", "Creador de Apuestas", "Same Game Parlay"), put EVERY unique selection into `legs[]` with its exact decimal line (e.g. 22.5, 0.5), matchup, leg odds, and leg status. Do NOT repeat or duplicate any leg.',
+    '4. If it is a single straight bet, set `legs` to an empty array `[]`.',
+    '5. Top-level `odds` MUST be the overall ticket American odds (e.g. +205 -> 205, +186 -> 186). Convert decimal odds to American integers.',
+    '6. `betAmount` MUST be the stake/wager risked ("Importe", "Importe del retiro de fondo", "Apuesta", "Stake"), NOT the payout.',
+    `Known leagues in this tracker: ${leaguesHint}.`,
+  ].join('\n');
+
+  const interaction = await ai.interactions.create({
+    model: GEMINI_VISION_MODEL,
+    store: false,
+    input: [
+      { type: 'text', text: prompt },
+      { type: 'image', data, mime_type: mimeType },
+    ],
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: SLIP_JSON_SCHEMA,
+    },
+  });
+
+  const rawText = interaction.output_text || '';
+  if (!rawText.trim()) {
+    throw new Error('Gemini devolvió una respuesta vacía.');
+  }
+
+  return normalizeGeminiResponse(rawText);
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   updateProfile,
@@ -19,6 +20,31 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  async function handleResetPassword() {
+    if (!auth) return;
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setError('Escribe tu correo arriba y vuelve a tocar "¿Olvidaste tu contraseña?".');
+      return;
+    }
+    setError('');
+    setNotice('');
+    setLoading(true);
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+      setNotice(`Te enviamos un enlace para restablecer tu contraseña a ${cleanEmail}.`);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo enviar el correo de recuperación. Verifica tu dirección.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function handleGoogle() {
     if (!auth || !googleProvider) return;
@@ -108,6 +134,11 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
               {error}
             </div>
           )}
+          {notice && (
+            <div className="text-xs px-3.5 py-2.5 rounded-xl bg-success-soft text-success">
+              {notice}
+            </div>
+          )}
 
           {mode === 'register' && (
             <div>
@@ -142,7 +173,19 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-muted mb-1">Contraseña</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-semibold text-muted">Contraseña</label>
+              {mode === 'login' && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={handleResetPassword}
+                  className="text-[11px] font-semibold text-accent-hi hover:underline cursor-pointer"
+                >
+                  ¿Olvidaste tu contraseña?
+                </button>
+              )}
+            </div>
             <div className="relative">
               <Lock
                 className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"

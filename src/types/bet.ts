@@ -2,6 +2,13 @@ export type BetResult = 'Win' | 'Loss' | 'Push' | 'Pending';
 export type TimeFrame = 'Last_7_Days' | 'Last_30_Days' | 'All_Time';
 export type MetricKey = 'Risk' | 'Profit' | 'ROI' | 'CLV';
 export type TrendGranularity = 'Days' | 'Weeks';
+export type UserPlan = 'free' | 'pro';
+
+export interface BankrollProfile {
+  id: string;
+  name: string;
+  createdAt: string;
+}
 
 export interface BetLeg {
   matchup: string;
@@ -12,6 +19,7 @@ export interface BetLeg {
 
 export interface Bet {
   id: string;
+  bankrollId?: string; // defaults to 'default' for backwards compatibility
   betDate: string; // YYYY-MM-DD
   sportsbook: string;
   league: string;
@@ -65,6 +73,12 @@ export interface SportsbookRef {
   startingBalance: number;
 }
 
+export interface BankrollPrefs {
+  unitPct: number;
+  basis: 'total' | 'sportsbook';
+  defaultStrategy: 'flat' | 'kelly';
+}
+
 export interface RefData {
   sportsbooks: SportsbookRef[];
   leagues: string[];
@@ -74,6 +88,10 @@ export interface RefData {
   betCategories: string[];
   tags: string[];
   teamsByLeague: Record<string, string[]>;
+  bankrolls?: BankrollProfile[];
+  onboarded?: boolean;
+  preferredSportsbook?: string;
+  bankrollPrefs?: BankrollPrefs;
 }
 
 export interface AppState {

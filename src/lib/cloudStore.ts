@@ -10,8 +10,15 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import type { Bet, RefData } from '../types/bet';
+import type { BankrollPrefs, BankrollProfile, Bet, RefData, UserPlan } from '../types/bet';
 import { db } from './firebase';
+
+export const FREE_MAX_BANKROLLS = 2;
+export const FREE_MAX_AI_SCANS_PER_MONTH = 5;
+
+export function getCurrentMonthKey(): string {
+  return new Date().toISOString().slice(0, 7); // YYYY-MM
+}
 
 /**
  * Removes undefined values so Firestore writes stay clean and pass strict security rules.
@@ -32,6 +39,7 @@ function sanitizeBetForFirestore(bet: Bet): Record<string, unknown> {
     updatedAt: serverTimestamp(),
   };
 
+  if (bet.bankrollId) out.bankrollId = bet.bankrollId;
   if (bet.opponentOdds !== undefined) out.opponentOdds = bet.opponentOdds;
   if (bet.spread !== undefined) out.spread = bet.spread;
   if (bet.total !== undefined) out.total = bet.total;
@@ -74,6 +82,43 @@ export async function ensureUserProfile(user: User): Promise<void> {
   }
 }
 
+export function subscribeUserProfile(
+  uid: string,
+  onData: (profile: { plan: UserPlan; subscriptionStatus?: string }) => void,
+): Unsubscribe {
+  if (!db) return () => {};
+  const userRef = doc(db, 'users', uid);
+  return onSnapshot(userRef, (snap) => {
+    if (!snap.exists()) {
+      onData({ plan: 'free' });
+      return;
+    }
+    const raw = snap.data();
+    const plan: UserPlan = raw.plan === 'pro' ? 'pro' : 'free';
+    onData({
+      plan,
+      subscriptionStatus:
+        typeof raw.subscriptionStatus === 'string' ? raw.subscriptionStatus : undefined,
+    });
+  });
+}
+
+export function subscribeUserUsage(
+  uid: string,
+  onData: (aiScans: number) => void,
+): Unsubscribe {
+  if (!db) return () => {};
+  const usageRef = doc(db, 'users', uid, 'usage', getCurrentMonthKey());
+  return onSnapshot(usageRef, (snap) => {
+    if (!snap.exists()) {
+      onData(0);
+      return;
+    }
+    const raw = snap.data();
+    onData(typeof raw.aiScans === 'number' && Number.isFinite(raw.aiScans) ? raw.aiScans : 0);
+  });
+}
+
 export function subscribeUserBets(
   uid: string,
   onData: (bets: Bet[]) => void,
@@ -88,6 +133,7 @@ export function subscribeUserBets(
         const raw = d.data();
         return {
           id: (raw.id as string) || d.id,
+          bankrollId: typeof raw.bankrollId === 'string' ? raw.bankrollId : 'default',
           betDate: String(raw.betDate || ''),
           sportsbook: String(raw.sportsbook || ''),
           league: String(raw.league || ''),
@@ -150,34 +196,49 @@ export async function saveUserBetsBatch(uid: string, bets: Bet[]): Promise<void>
 export function subscribeUserRef(
   uid: string,
   defaultRef: RefData,
-  onData: (ref: RefData) => void,
+  onData: (ref: RefData, existsInCloud: boolean) => void,
 ): Unsubscribe {
   if (!db) return () => {};
   const refDoc = doc(db, 'users', uid, 'config', 'ref');
   return onSnapshot(refDoc, (snap) => {
     if (!snap.exists()) {
-      onData(defaultRef);
+      onData({ ...defaultRef, onboarded: false }, false);
       return;
     }
     const raw = snap.data();
-    onData({
-      sportsbooks: Array.isArray(raw.sportsbooks) ? raw.sportsbooks : defaultRef.sportsbooks,
-      leagues: Array.isArray(raw.leagues) ? raw.leagues : defaultRef.leagues,
-      betTypes: Array.isArray(raw.betTypes) ? raw.betTypes : defaultRef.betTypes,
-      results: Array.isArray(raw.results) ? raw.results : defaultRef.results,
-      gameStates: Array.isArray(raw.gameStates) ? raw.gameStates : defaultRef.gameStates,
-      betCategories: Array.isArray(raw.betCategories) ? raw.betCategories : defaultRef.betCategories,
-      tags: Array.isArray(raw.tags) ? raw.tags : defaultRef.tags,
-      // Keep the 1,765-team static catalog bundled locally to keep Firestore docs tiny (~1 KB)
-      teamsByLeague: defaultRef.teamsByLeague,
-    });
+    const bankrolls = Array.isArray(raw.bankrolls)
+      ? (raw.bankrolls as BankrollProfile[])
+      : undefined;
+    const bankrollPrefs =
+      raw.bankrollPrefs && typeof raw.bankrollPrefs === 'object'
+        ? (raw.bankrollPrefs as BankrollPrefs)
+        : undefined;
+    onData(
+      {
+        sportsbooks: Array.isArray(raw.sportsbooks) ? raw.sportsbooks : defaultRef.sportsbooks,
+        leagues: Array.isArray(raw.leagues) ? raw.leagues : defaultRef.leagues,
+        betTypes: Array.isArray(raw.betTypes) ? raw.betTypes : defaultRef.betTypes,
+        results: Array.isArray(raw.results) ? raw.results : defaultRef.results,
+        gameStates: Array.isArray(raw.gameStates) ? raw.gameStates : defaultRef.gameStates,
+        betCategories: Array.isArray(raw.betCategories) ? raw.betCategories : defaultRef.betCategories,
+        tags: Array.isArray(raw.tags) ? raw.tags : defaultRef.tags,
+        bankrolls,
+        onboarded: typeof raw.onboarded === 'boolean' ? raw.onboarded : true,
+        preferredSportsbook:
+          typeof raw.preferredSportsbook === 'string' ? raw.preferredSportsbook : undefined,
+        bankrollPrefs,
+        // Keep the 1,765-team static catalog bundled locally to keep Firestore docs tiny (~1 KB)
+        teamsByLeague: defaultRef.teamsByLeague,
+      },
+      true,
+    );
   });
 }
 
 export async function saveUserRef(uid: string, ref: RefData): Promise<void> {
   if (!db) return;
   const refDoc = doc(db, 'users', uid, 'config', 'ref');
-  await setDoc(refDoc, {
+  const payload: Record<string, unknown> = {
     sportsbooks: ref.sportsbooks,
     leagues: ref.leagues,
     betTypes: ref.betTypes,
@@ -186,5 +247,10 @@ export async function saveUserRef(uid: string, ref: RefData): Promise<void> {
     betCategories: ref.betCategories,
     tags: ref.tags,
     updatedAt: serverTimestamp(),
-  });
+  };
+  if (Array.isArray(ref.bankrolls)) payload.bankrolls = ref.bankrolls;
+  if (typeof ref.onboarded === 'boolean') payload.onboarded = ref.onboarded;
+  if (ref.preferredSportsbook) payload.preferredSportsbook = ref.preferredSportsbook;
+  if (ref.bankrollPrefs) payload.bankrollPrefs = ref.bankrollPrefs;
+  await setDoc(refDoc, payload);
 }

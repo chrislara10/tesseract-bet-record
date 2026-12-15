@@ -5,7 +5,7 @@ rules_version = '2';
 // ===============================================================
 //
 // This security rules file assumes the following Cloud Firestore data structures
-// for BetTracker (private multi-user sports bet tracker):
+// for WARDEN (private multi-user sports bet tracker):
 //
 // Collection: users
 // Document ID: {userId} (matches Firebase Auth UID)
@@ -30,6 +30,7 @@ rules_version = '2';
 //   - result: string (enum: 'Win' | 'Loss' | 'Push' | 'Pending') - Bet outcome
 // Optional Fields:
 //   - id: string | null (<= 128 chars, immutable if set) - Client-side bet ID
+//   - bankrollId: string | null (<= 60 chars) - Multi-bankroll profile identifier
 //   - team: string | null (<= 100 chars) - Team or selection name
 //   - gameState: string | null (<= 40 chars) - e.g. Pregame | Live
 //   - betCategory: string | null (<= 40 chars) - e.g. Straight | Parlay | Teaser | Robin
@@ -60,7 +61,17 @@ rules_version = '2';
 //   - betCategories: list | null (<= 50 items) - Configured bet categories
 //   - tags: list | null (<= 200 items) - Configured custom tags
 //   - teamsByLeague: map | null (<= 100 entries) - League -> team list lookup
+//   - onboarded: bool | null - Whether user completed onboarding flow
+//   - preferredSportsbook: string | null (<= 60 chars) - Default sportsbook selection
+//   - bankrollPrefs: map | null - Synced staking prefs ({ unitPct: number (0..25], basis: 'total'|'sportsbook', defaultStrategy: 'flat'|'kelly' })
+//   - bankrolls: list | null (<= 2 items for free tier, <= 50 items for pro tier) - Multi-bankroll profiles
 //   - updatedAt: timestamp | null - Last updated server timestamp
+//
+// Collection: users/{userId}/usage
+// Document ID: {monthId} (e.g. '2026-12')
+// Fields (backend/Admin SDK only):
+//   - aiScans: number - Monthly AI vision scan usage counter
+//   - updatedAt: timestamp - Last counter increment timestamp
 //
 // ===============================================================
 
@@ -121,6 +132,17 @@ service cloud.firestore {
         data[field] is timestamp;
     }
 
+    function isOptionalBool(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is bool;
+    }
+
+    function isProUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.get('plan', 'free') == 'pro';
+    }
+
     function isOptionalList(data, field, maxSize) {
       return !(field in data) ||
         data[field] == null ||
@@ -157,6 +179,7 @@ service cloud.firestore {
     function isValidBet(data) {
       return hasOnlyAllowedFields(data, [
           'id',
+          'bankrollId',
           'betDate',
           'sportsbook',
           'league',
@@ -206,6 +229,7 @@ service cloud.firestore {
         data.result is string &&
         data.result in ['Win', 'Loss', 'Push', 'Pending'] &&
         isOptionalString(data, 'id', 128) &&
+        isOptionalString(data, 'bankrollId', 60) &&
         isOptionalString(data, 'team', 100) &&
         isOptionalString(data, 'gameState', 40) &&
         isOptionalString(data, 'betCategory', 40) &&
@@ -230,8 +254,39 @@ service cloud.firestore {
         isOptionalTimestamp(data, 'updatedAt');
     }
 
+    // Validates optional synced bankrollPrefs map on users/{userId}/config/ref.
+    function isValidBankrollPrefs(data) {
+      return !('bankrollPrefs' in data) ||
+        data.bankrollPrefs == null ||
+        (
+          data.bankrollPrefs is map &&
+          hasOnlyAllowedFields(data.bankrollPrefs, ['unitPct', 'basis', 'defaultStrategy']) &&
+          hasRequiredFields(data.bankrollPrefs, ['unitPct', 'basis', 'defaultStrategy']) &&
+          data.bankrollPrefs.unitPct is number &&
+          data.bankrollPrefs.unitPct > 0 &&
+          data.bankrollPrefs.unitPct <= 25 &&
+          data.bankrollPrefs.basis is string &&
+          data.bankrollPrefs.basis in ['total', 'sportsbook'] &&
+          data.bankrollPrefs.defaultStrategy is string &&
+          data.bankrollPrefs.defaultStrategy in ['flat', 'kelly']
+        );
+    }
+
+    // Enforces multi-bankroll tier cap: free users <= 2 bankrolls, pro users <= 50.
+    function isValidBankrolls(userId, data) {
+      return !('bankrolls' in data) ||
+        data.bankrolls == null ||
+        (
+          data.bankrolls is list &&
+          (
+            data.bankrolls.size() <= 2 ||
+            (isProUser(userId) && data.bankrolls.size() <= 50)
+          )
+        );
+    }
+
     // Validates reference config document at users/{userId}/config/ref.
-    function isValidRefConfig(data) {
+    function isValidRefConfig(userId, data) {
       return hasOnlyAllowedFields(data, [
           'sportsbooks',
           'leagues',
@@ -241,6 +296,10 @@ service cloud.firestore {
           'betCategories',
           'tags',
           'teamsByLeague',
+          'onboarded',
+          'preferredSportsbook',
+          'bankrollPrefs',
+          'bankrolls',
           'updatedAt'
         ]) &&
         isOptionalList(data, 'sportsbooks', 100) &&
@@ -251,6 +310,10 @@ service cloud.firestore {
         isOptionalList(data, 'betCategories', 50) &&
         isOptionalList(data, 'tags', 200) &&
         isOptionalMap(data, 'teamsByLeague', 100) &&
+        isOptionalBool(data, 'onboarded') &&
+        isOptionalString(data, 'preferredSportsbook', 60) &&
+        isValidBankrollPrefs(data) &&
+        isValidBankrolls(userId, data) &&
         isOptionalTimestamp(data, 'updatedAt');
     }
 
@@ -325,13 +388,19 @@ service cloud.firestore {
 
         allow create: if isOwner(userId) &&
           docId == 'ref' &&
-          isValidRefConfig(request.resource.data);
+          isValidRefConfig(userId, request.resource.data);
 
         allow update: if isOwner(userId) &&
           docId == 'ref' &&
-          isValidRefConfig(request.resource.data);
+          isValidRefConfig(userId, request.resource.data);
 
         allow delete: if isOwner(userId) && docId == 'ref';
+      }
+
+      // Monthly AI scan quota / usage counters (backend/Admin SDK write-only)
+      match /usage/{monthId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
       }
     }
 

@@ -1,15 +1,11 @@
 import seedData from '../data/seedData.json';
-import type { AppState } from '../types/bet';
+import type { AppState, BankrollPrefs } from '../types/bet';
+
+export type { BankrollPrefs };
 
 const STORAGE_KEY = 'sportsbookscout_bet_tracker_v1';
 const PREFERRED_BOOK_KEY = 'bettracker.preferred_sportsbook';
 const BANKROLL_PREFS_KEY = 'bettracker.bankroll_prefs';
-
-export interface BankrollPrefs {
-  unitPct: number;
-  basis: 'total' | 'sportsbook';
-  defaultStrategy: 'flat' | 'kelly';
-}
 
 const DEFAULT_BANKROLL_PREFS: BankrollPrefs = {
   unitPct: 1,
