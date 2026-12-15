@@ -240,7 +240,7 @@ function normalizeGeminiResponse(rawText: string): ParsedBetSlip {
 }
 
 /**
- * Calls WARDEN's Cloud Function proxy (`scanBetSlip`) with the user's Firebase ID Token.
+ * Calls VaultKeeper's Cloud Function proxy (`scanBetSlip`) with the user's Firebase ID Token.
  * Enforces monthly free-tier quota (5 scans/mo) on the server and keeps GEMINI_API_KEY secret.
  */
 export async function scanBetSlipViaProxy(

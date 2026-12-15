@@ -1,4 +1,4 @@
-# Guía rápida: Lanzar WARDEN gratis (\$0) para tus amigos
+# Guía rápida: Lanzar VaultKeeper (`vaultkeeper.bet`) gratis (\$0) para tus amigos
 
 Todo corre en el **plan Spark gratuito de Firebase (\$0/mes, sin tarjeta)** + **capa gratuita de Google AI Studio** para el escáner con Gemini 4.
 
@@ -29,6 +29,10 @@ npx -y firebase-tools@latest deploy --only hosting,firestore
 ```
 
 Al terminar, Firebase te da tu URL HTTPS (`https://tu-proyecto.web.app`) lista para compartir con tus amigos. Para regalarle **PRO** a un amigo beta, edita `users/{su_uid}` en Firestore Console y agrega `plan: "pro"`.
+
+### Conectar tu dominio propio (`vaultkeeper.bet`)
+1. En **Firebase Console → Hosting → Agregar dominio personalizado**, ingresa `vaultkeeper.bet` (y `www.vaultkeeper.bet` redirigido a `vaultkeeper.bet`) y copia los registros DNS (`A` / `TXT`) en tu registrador de dominio. Firebase emite el certificado SSL gratis automáticamente.
+2. En **Firebase Console → Authentication → Settings → Authorized domains**, agrega `vaultkeeper.bet` (sin `https://`) para que **Google Sign-In** funcione en tu dominio.
 
 ## 4. Etapa 2: Activar cobros con Stripe y proxy IA (`functions/`)
 Cuando valides con tus amigos y quieras monetizar (plan Blaze pago por uso):

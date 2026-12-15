@@ -67,7 +67,7 @@ export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bj-backdrop p-0 sm:p-5 overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-label="Configurar tu cuenta en WARDEN"
+      aria-label="Configurar tu cuenta en VaultKeeper"
     >
       <div className="bj-card-solid w-full max-w-xl sm:my-auto rounded-b-none sm:rounded-3xl overflow-hidden nb-animate-in">
         {/* Header */}
@@ -84,7 +84,7 @@ export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps
           </div>
           <h2 className="font-display text-xl font-bold text-ink">
             {step === 1
-              ? 'Bienvenido a WARDEN — Elige tus casas'
+              ? 'Bienvenido a VaultKeeper — Elige tus casas'
               : 'Tu bankroll inicial y unidad de referencia'}
           </h2>
           <p className="text-xs text-muted">

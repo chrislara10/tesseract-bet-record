@@ -32,7 +32,7 @@ async function requireUid(authHeader?: string): Promise<string | null> {
 
 /**
  * Server-side Gemini 4 Vision bet-slip scanner with strict free-tier monthly quota (5/mo)
- * and unlimited access for WARDEN PRO users. Keeps GEMINI_API_KEY off the browser.
+ * and unlimited access for VaultKeeper PRO users. Keeps GEMINI_API_KEY off the browser.
  */
 export const scanBetSlip = onRequest(
   { cors: true, secrets: [GEMINI_API_KEY], maxInstances: 20 },
@@ -113,7 +113,7 @@ export const scanBetSlip = onRequest(
 );
 
 /**
- * Creates a Stripe Checkout Session for WARDEN PRO monthly subscription.
+ * Creates a Stripe Checkout Session for VaultKeeper PRO monthly subscription.
  */
 export const createCheckoutSession = onRequest(
   { cors: true, secrets: [STRIPE_SECRET_KEY, STRIPE_PRO_PRICE_ID], maxInstances: 10 },
@@ -140,8 +140,8 @@ export const createCheckoutSession = onRequest(
       client_reference_id: uid,
       customer_email: userRecord.email,
       line_items: [{ price: STRIPE_PRO_PRICE_ID.value(), quantity: 1 }],
-      success_url: successUrl || 'https://warden.web.app/?upgrade=success',
-      cancel_url: cancelUrl || 'https://warden.web.app/',
+      success_url: successUrl || 'https://vaultkeeper.bet/?upgrade=success',
+      cancel_url: cancelUrl || 'https://vaultkeeper.bet/',
       metadata: { uid },
     });
 
@@ -150,7 +150,7 @@ export const createCheckoutSession = onRequest(
 );
 
 /**
- * Stripe Webhook: promotes user to WARDEN PRO on checkout completion and downgrades on cancel.
+ * Stripe Webhook: promotes user to VaultKeeper PRO on checkout completion and downgrades on cancel.
  */
 export const stripeWebhook = onRequest(
   { secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET], maxInstances: 10 },

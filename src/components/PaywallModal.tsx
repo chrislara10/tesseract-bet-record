@@ -63,7 +63,7 @@ export function PaywallModal({
       ? `Alcanzaste el límite de ${FREE_MAX_BANKROLLS} bankrolls gratis`
       : reason === 'ai_scans'
         ? `Usaste tus ${FREE_MAX_AI_SCANS_PER_MONTH} escaneos IA gratis de este mes`
-        : 'Desbloquea todo el poder de WARDEN PRO';
+        : 'Desbloquea todo el poder de VaultKeeper PRO';
 
   const subtext =
     reason === 'bankrolls'
@@ -77,7 +77,7 @@ export function PaywallModal({
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bj-backdrop p-0 sm:p-5 overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-label="WARDEN PRO"
+      aria-label="VaultKeeper PRO"
     >
       <div className="bj-card-solid w-full max-w-lg sm:my-auto rounded-b-none sm:rounded-3xl overflow-hidden nb-animate-in">
         {/* Cobalt-Violet Hero Banner */}
@@ -85,7 +85,7 @@ export function PaywallModal({
           <div className="relative z-10 flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-pill bg-white/15 text-white text-xs font-bold">
               <Crown className="w-3.5 h-3.5 text-[#ffab00]" aria-hidden="true" />
-              <span>WARDEN PRO</span>
+              <span>VaultKeeper PRO</span>
             </span>
             <button
               type="button"
@@ -146,7 +146,7 @@ export function PaywallModal({
               className="bj-btn-primary w-full py-3"
             >
               <Sparkles className="w-4 h-4" aria-hidden="true" />
-              <span>{loading ? 'Abriendo Stripe Checkout...' : 'Activar WARDEN PRO'}</span>
+              <span>{loading ? 'Abriendo Stripe Checkout...' : 'Activar VaultKeeper PRO'}</span>
             </button>
 
             {reason === 'ai_scans' && onFallbackLocalOcr && (

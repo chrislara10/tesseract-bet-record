@@ -1,4 +1,4 @@
-# AGENTS.md — WARDEN
+# AGENTS.md — VaultKeeper (`vaultkeeper.bet`)
 
 ## Non-Negotiable Invariants
 - **Excel formula parity:** `src/lib/betMath.ts` must remain 100% faithful to `SportsbookScout Bet Tracker v10.xlsx` (`toWin`, `clv`, `holdPct`, `currentBankroll`, and `Last_7_Days`/`Last_30_Days` anchored to `MAX(BetDate)`). Keep all 8 visible Excel tabs intact.

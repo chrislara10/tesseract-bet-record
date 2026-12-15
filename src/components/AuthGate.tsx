@@ -104,8 +104,8 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Seguridad bancaria · Diario privado</span>
           </div>
-          <h1 className="font-display text-3xl font-bold tracking-[0.1em] text-ink">
-            WAR<span className="nb-gradient-text">DEN</span>
+          <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
+            Vault<span className="nb-gradient-text">Keeper</span>
           </h1>
           <p className="text-sm text-muted">
             Registra tus apuestas con IA Visión y controla tu bankroll. Nadie más puede ver tus registros.

@@ -1,4 +1,4 @@
-# Arquitectura — WARDEN
+# Arquitectura — VaultKeeper (`vaultkeeper.bet`)
 
 ## 1. Almacenamiento dual (Local vs Nube)
 La app opera en dos modos transparentes desde `src/App.tsx`:

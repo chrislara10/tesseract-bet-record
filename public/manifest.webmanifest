@@ -1,6 +1,6 @@
 {
-  "name": "WARDEN — Diario de Apuestas y Bankroll",
-  "short_name": "WARDEN",
+  "name": "VaultKeeper — Diario de Apuestas y Bankroll",
+  "short_name": "VaultKeeper",
   "description": "Registra tus apuestas con IA Visión, sigue tu bankroll y analiza ROI, CLV y calendario de ganancias.",
   "start_url": "/",
   "display": "standalone",

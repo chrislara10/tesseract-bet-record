@@ -319,7 +319,7 @@ export default function App() {
     handleRefChange(nextRef);
     setActiveBankrollId('default');
     setShowOnboarding(false);
-    notify('Tu cuenta en WARDEN está lista');
+    notify('Tu cuenta en VaultKeeper está lista');
   }
 
   async function handleFileImport(e: React.ChangeEvent<HTMLInputElement>) {
@@ -372,13 +372,13 @@ export default function App() {
           {/* Brand + Multi-Bankroll Switcher */}
           <div className="flex items-center gap-3 shrink-0">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0052cc] to-[#6554c0] text-white flex items-center justify-center font-display font-bold text-base shadow-[0_4px_16px_rgba(0,82,204,0.45)]">
-                W
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0052cc] to-[#6554c0] text-white flex items-center justify-center font-display font-bold text-sm shadow-[0_4px_16px_rgba(0,82,204,0.45)]">
+                VK
               </div>
               <div className="leading-tight">
-                <div className="font-display font-bold text-base tracking-[0.08em] text-ink flex items-center gap-1.5">
+                <div className="font-display font-bold text-base tracking-tight text-ink flex items-center gap-1.5">
                   <span>
-                    WAR<span className="nb-gradient-text">DEN</span>
+                    Vault<span className="nb-gradient-text">Keeper</span>
                   </span>
                   {userPlan === 'pro' && (
                     <span className="px-1.5 py-0.5 rounded-pill text-[9px] font-bold bg-gradient-to-r from-[#0052cc] to-[#6554c0] text-white tracking-wider">
@@ -453,7 +453,7 @@ export default function App() {
                       className="bj-btn-primary text-xs min-h-[34px] px-2.5"
                       title={
                         userPlan !== 'pro' && bankrolls.length >= FREE_MAX_BANKROLLS
-                          ? 'Requiere WARDEN PRO'
+                          ? 'Requiere VaultKeeper PRO'
                           : 'Crear bankroll'
                       }
                     >
@@ -575,7 +575,7 @@ export default function App() {
                       className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-[#ffab00] font-semibold hover:bg-paper-2 cursor-pointer whitespace-nowrap"
                     >
                       <Crown className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>Actualizar a WARDEN PRO</span>
+                      <span>Actualizar a VaultKeeper PRO</span>
                     </button>
                   )}
                   <div className="my-1.5 border-t border-rule" />
