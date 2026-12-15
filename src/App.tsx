@@ -106,6 +106,7 @@ export default function App() {
   const [modalMode, setModalMode] = useState<'manual' | 'scan'>('manual');
   const [editingBet, setEditingBet] = useState<Bet | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -513,7 +514,11 @@ export default function App() {
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setMenuOpen((v) => !v)}
+                onClick={() => {
+                  setMenuOpen((v) => !v);
+                  setAccountMenuOpen(false);
+                  setBankrollMenuOpen(false);
+                }}
                 className="bj-btn-secondary"
               >
                 <Download className="w-4 h-4 text-muted" aria-hidden="true" />
@@ -557,31 +562,6 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      setMenuOpen(false);
-                      setShowOnboarding(true);
-                    }}
-                    className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-ink hover:bg-paper-2 cursor-pointer whitespace-nowrap"
-                  >
-                    <SlidersHorizontal className="w-4 h-4 text-accent-hi shrink-0" aria-hidden="true" />
-                    <span>Configurar casas / Onboarding</span>
-                  </button>
-                  {userPlan !== 'pro' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setPaywallState({ reason: 'upgrade' });
-                      }}
-                      className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-[#ffab00] font-semibold hover:bg-paper-2 cursor-pointer whitespace-nowrap"
-                    >
-                      <Crown className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>Actualizar a VaultKeeper PRO</span>
-                    </button>
-                  )}
-                  <div className="my-1.5 border-t border-rule" />
-                  <button
-                    type="button"
-                    onClick={() => {
                       const seed = getSeedState();
                       setState(seed);
                       if (cloudActive && user) {
@@ -612,42 +592,6 @@ export default function App() {
                     <Trash className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>Vaciar Bet Log</span>
                   </button>
-                  {cloudActive && user && auth && (
-                    <>
-                      <div className="my-1.5 border-t border-rule" />
-                      <div className="px-4 py-1.5 text-[11px] text-muted flex items-center gap-1.5 truncate">
-                        <Cloud className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
-                        <span className="truncate">{user.email || user.displayName}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          void signOut(auth!);
-                        }}
-                        className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-ink hover:bg-paper-2 cursor-pointer whitespace-nowrap"
-                      >
-                        <LogOut className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
-                        <span>Cerrar sesión</span>
-                      </button>
-                    </>
-                  )}
-                  {isFirebaseConfigured && demoMode && (
-                    <>
-                      <div className="my-1.5 border-t border-rule" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          setDemoMode(false);
-                        }}
-                        className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-accent font-semibold hover:bg-accent-soft cursor-pointer whitespace-nowrap"
-                      >
-                        <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>Iniciar sesión en la nube</span>
-                      </button>
-                    </>
-                  )}
                 </div>
               )}
               <input
@@ -665,8 +609,121 @@ export default function App() {
               className="bj-btn-primary"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Nueva apuesta</span>
+              <span className="hidden sm:inline">Nueva apuesta</span>
             </button>
+
+            {/* Account Avatar Menu (Profile, Plan, Onboarding & Sign Out) */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountMenuOpen((v) => !v);
+                  setMenuOpen(false);
+                  setBankrollMenuOpen(false);
+                }}
+                aria-label="Menú de cuenta"
+                title={user?.email || user?.displayName || 'Cuenta'}
+                className="relative w-10 h-10 rounded-full bg-gradient-to-br from-[#0052cc] to-[#6554c0] border border-white/20 text-white font-display font-bold text-sm flex items-center justify-center shadow-[0_4px_14px_rgba(0,82,204,0.35)] hover:brightness-110 transition-all cursor-pointer overflow-hidden"
+              >
+                {user?.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || 'Perfil'}
+                    className="w-full h-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span>
+                    {(user?.displayName || user?.email || 'U').slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+              </button>
+
+              {accountMenuOpen && (
+                <div className="bj-card-solid absolute right-0 mt-2 w-64 py-2 text-sm z-40">
+                  <div className="px-4 py-2 border-b border-rule space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-bold text-ink truncate">
+                        {cloudActive && user
+                          ? user.displayName || user.email?.split('@')[0] || 'Mi cuenta'
+                          : 'Modo demo local'}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-pill text-[10px] font-bold shrink-0 ${
+                          userPlan === 'pro'
+                            ? 'bg-gradient-to-r from-[#0052cc] to-[#6554c0] text-white'
+                            : 'bg-paper-2 text-muted border border-rule'
+                        }`}
+                      >
+                        {userPlan === 'pro' ? 'PRO' : 'GRATIS'}
+                      </span>
+                    </div>
+                    {cloudActive && user?.email && (
+                      <div className="text-[11px] text-muted truncate">{user.email}</div>
+                    )}
+                  </div>
+
+                  <div className="py-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        setShowOnboarding(true);
+                      }}
+                      className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-ink hover:bg-paper-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <SlidersHorizontal className="w-4 h-4 text-accent-hi shrink-0" aria-hidden="true" />
+                      <span>Configurar casas / Bankroll</span>
+                    </button>
+
+                    {userPlan !== 'pro' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          setPaywallState({ reason: 'upgrade' });
+                        }}
+                        className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-[#ffab00] font-semibold hover:bg-paper-2 cursor-pointer whitespace-nowrap"
+                      >
+                        <Crown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Actualizar a VaultKeeper PRO</span>
+                      </button>
+                    )}
+
+                    {isFirebaseConfigured && demoMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          setDemoMode(false);
+                        }}
+                        className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-accent-hi font-semibold hover:bg-accent-soft cursor-pointer whitespace-nowrap"
+                      >
+                        <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Iniciar sesión en la nube</span>
+                      </button>
+                    )}
+
+                    {cloudActive && user && auth && (
+                      <>
+                        <div className="my-1 border-t border-rule" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            void signOut(auth!);
+                          }}
+                          className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-error hover:bg-error-soft cursor-pointer whitespace-nowrap"
+                        >
+                          <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>Cerrar sesión</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
