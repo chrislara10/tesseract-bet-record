@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
+import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
@@ -14,6 +14,7 @@ const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
 const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
 const STRIPE_PRO_PRICE_ID = defineSecret('STRIPE_PRO_PRICE_ID');
+const STRIPE_PRO_ANNUAL_PRICE_ID = defineSecret('STRIPE_PRO_ANNUAL_PRICE_ID');
 
 const FREE_MAX_AI_SCANS_PER_MONTH = 10;
 const GEMINI_MODEL = 'gemini-4-hydrogen';
@@ -58,16 +59,20 @@ function sanitizeLeaguesHint(leagues: unknown): string {
   return cleaned.length > 0 ? cleaned.join(', ') : 'NBA, NFL, MLB, Soccer';
 }
 
-async function requireUid(authHeader?: string): Promise<string | null> {
+async function requireDecodedToken(authHeader?: string): Promise<DecodedIdToken | null> {
   if (!authHeader?.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
   if (!token) return null;
   try {
-    const decoded = await authAdmin.verifyIdToken(token);
-    return decoded.uid;
+    return await authAdmin.verifyIdToken(token);
   } catch {
     return null;
   }
+}
+
+async function requireUid(authHeader?: string): Promise<string | null> {
+  const decoded = await requireDecodedToken(authHeader);
+  return decoded ? decoded.uid : null;
 }
 
 /**
@@ -192,10 +197,14 @@ export const scanBetSlip = onRequest(
 );
 
 /**
- * Creates a Stripe Checkout Session for VaultKeeper PRO monthly subscription.
+ * Creates a Stripe Checkout Session for VaultKeeper PRO (monthly or annual subscription).
  */
 export const createCheckoutSession = onRequest(
-  { cors: ALLOWED_ORIGINS, secrets: [STRIPE_SECRET_KEY, STRIPE_PRO_PRICE_ID], maxInstances: 10 },
+  {
+    cors: ALLOWED_ORIGINS,
+    secrets: [STRIPE_SECRET_KEY, STRIPE_PRO_PRICE_ID, STRIPE_PRO_ANNUAL_PRICE_ID],
+    maxInstances: 10,
+  },
   async (req, res) => {
     if (req.method !== 'POST') {
       res.status(405).json({ error: 'Method not allowed' });
@@ -207,10 +216,27 @@ export const createCheckoutSession = onRequest(
       return;
     }
 
-    const { successUrl, cancelUrl } = (req.body ?? {}) as {
+    const { successUrl, cancelUrl, interval } = (req.body ?? {}) as {
       successUrl?: string;
       cancelUrl?: string;
+      interval?: string;
     };
+    const billingInterval: 'month' | 'year' = interval === 'year' ? 'year' : 'month';
+    const priceId =
+      billingInterval === 'year'
+        ? STRIPE_PRO_ANNUAL_PRICE_ID.value().trim()
+        : STRIPE_PRO_PRICE_ID.value().trim();
+
+    if (!priceId) {
+      res.status(503).json({
+        error:
+          billingInterval === 'year'
+            ? 'El plan anual no está disponible temporalmente. Prueba el plan mensual.'
+            : 'El plan mensual no está configurado.',
+      });
+      return;
+    }
+
     const safeSuccessUrl = resolveSafeRedirectUrl(
       successUrl,
       'https://vaultkeeper.bet/?upgrade=success',
@@ -225,10 +251,10 @@ export const createCheckoutSession = onRequest(
         mode: 'subscription',
         client_reference_id: uid,
         customer_email: userRecord.email,
-        line_items: [{ price: STRIPE_PRO_PRICE_ID.value(), quantity: 1 }],
+        line_items: [{ price: priceId, quantity: 1 }],
         success_url: safeSuccessUrl,
         cancel_url: safeCancelUrl,
-        metadata: { uid },
+        metadata: { uid, interval: billingInterval },
       });
 
       res.status(200).json({ url: session.url });
@@ -382,6 +408,69 @@ export const createPortalSession = onRequest(
     } catch (err) {
       console.error('createPortalSession error:', err);
       res.status(502).json({ error: 'No se pudo abrir el portal de suscripción.' });
+    }
+  },
+);
+
+/**
+ * Self-service account deletion: cancels active Stripe subscriptions FIRST (so no orphan billing
+ * can happen), then recursively deletes Firestore user data and removes the Firebase Auth record.
+ */
+export const deleteMyAccount = onRequest(
+  { cors: ALLOWED_ORIGINS, secrets: [STRIPE_SECRET_KEY], maxInstances: 10 },
+  async (req, res) => {
+    if (req.method !== 'POST') {
+      res.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
+    const decoded = await requireDecodedToken(req.headers.authorization);
+    if (!decoded) {
+      res.status(401).json({ error: 'No autorizado.' });
+      return;
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const authAgeSec = nowSec - (decoded.auth_time ?? 0);
+    if (authAgeSec > 900) {
+      res.status(403).json({
+        code: 'REAUTH_REQUIRED',
+        error: 'Por seguridad, cierra sesión y vuelve a iniciar sesión para eliminar tu cuenta.',
+      });
+      return;
+    }
+
+    const uid = decoded.uid;
+    const userRef = db.doc(`users/${uid}`);
+
+    try {
+      const userSnap = await userRef.get();
+      const customerId = String(userSnap.data()?.stripeCustomerId || '').trim();
+      if (customerId) {
+        const stripe = new Stripe(STRIPE_SECRET_KEY.value());
+        const subs = await stripe.subscriptions.list({ customer: customerId, limit: 20 });
+        const cancelable = new Set(['active', 'trialing', 'past_due', 'unpaid', 'incomplete']);
+        for (const sub of subs.data) {
+          if (cancelable.has(sub.status)) {
+            await stripe.subscriptions.cancel(sub.id);
+          }
+        }
+      }
+    } catch (err) {
+      console.error('deleteMyAccount Stripe cancellation error:', err);
+      res.status(502).json({
+        error:
+          'No pudimos cancelar tu suscripción automáticamente. Intenta de nuevo o escribe a soporte@vaultkeeper.bet.',
+      });
+      return;
+    }
+
+    try {
+      await db.recursiveDelete(userRef);
+      await authAdmin.deleteUser(uid);
+      res.status(200).json({ deleted: true });
+    } catch (err) {
+      console.error('deleteMyAccount cleanup error:', err);
+      res.status(500).json({ error: 'No se pudo completar la eliminación de tu cuenta.' });
     }
   },
 );

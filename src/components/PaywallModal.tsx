@@ -5,8 +5,10 @@ import {
   FREE_MAX_BANKROLLS_STANDARD,
 } from '../lib/cloudStore';
 import { auth } from '../lib/firebase';
+import { trackEvent } from '../lib/telemetry';
 
 export type PaywallReason = 'bankrolls' | 'ai_scans' | 'upgrade';
+export type BillingInterval = 'month' | 'year';
 
 interface PaywallModalProps {
   reason: PaywallReason;
@@ -25,9 +27,14 @@ export function PaywallModal({
   onClose,
   onFallbackLocalOcr,
 }: PaywallModalProps) {
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>('year');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const functionsUrl = (import.meta.env.VITE_FUNCTIONS_URL as string | undefined)?.trim();
+
+  useEffect(() => {
+    trackEvent('paywall_viewed', { reason });
+  }, [reason]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -46,6 +53,7 @@ export function PaywallModal({
     }
     setError('');
     setLoading(true);
+    trackEvent('checkout_started', { interval: billingInterval, reason });
     try {
       const token = await auth.currentUser.getIdToken();
       const res = await fetch(`${functionsUrl.replace(/\/$/, '')}/createCheckoutSession`, {
@@ -55,6 +63,7 @@ export function PaywallModal({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
+          interval: billingInterval,
           successUrl: `${window.location.origin}/?upgrade=success`,
           cancelUrl: window.location.href,
         }),
@@ -151,16 +160,53 @@ export function PaywallModal({
             ))}
           </div>
 
-          <div className="rounded-2xl bg-paper-2 border border-rule p-4 flex items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-semibold text-muted">Plan mensual</div>
-              <div className="font-display text-2xl font-bold text-ink">
-                $129 <span className="text-xs font-normal text-muted">MXN / mes</span>
-              </div>
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-2 bg-paper-2 p-1 rounded-xl border border-rule text-xs font-semibold">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => setBillingInterval('month')}
+                className={`py-2 rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
+                  billingInterval === 'month'
+                    ? 'bg-card text-ink shadow-sm'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                Mensual ($129)
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => setBillingInterval('year')}
+                className={`py-2 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                  billingInterval === 'year'
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                <span>Anual ($999)</span>
+                <span className="px-1.5 py-0.5 rounded-pill text-[9px] font-bold bg-success text-white">
+                  −35%
+                </span>
+              </button>
             </div>
-            <span className="text-[11px] text-success font-semibold px-2.5 py-1 rounded-pill bg-success-soft">
-              Cancela cuando quieras
-            </span>
+
+            <div className="rounded-2xl bg-paper-2 border border-rule p-4 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-muted">
+                  {billingInterval === 'year' ? 'Plan anual · ~$83 MXN/mes' : 'Plan mensual'}
+                </div>
+                <div className="font-display text-2xl font-bold text-ink">
+                  {billingInterval === 'year' ? '$999' : '$129'}{' '}
+                  <span className="text-xs font-normal text-muted">
+                    {billingInterval === 'year' ? 'MXN / año' : 'MXN / mes'}
+                  </span>
+                </div>
+              </div>
+              <span className="text-[11px] text-success font-semibold px-2.5 py-1 rounded-pill bg-success-soft text-right">
+                {billingInterval === 'year' ? 'Ahorra $549 MXN' : 'Cancela cuando quieras'}
+              </span>
+            </div>
           </div>
 
           {error && (

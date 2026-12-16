@@ -17,6 +17,7 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
+  Share2,
   Target,
   TrendingUp,
   Trophy,
@@ -30,6 +31,7 @@ import {
   txSignedDelta,
 } from '../lib/analytics';
 import { formatCurrency, formatPct } from '../lib/betMath';
+import type { CalendarShareInput } from '../lib/shareCard';
 import {
   TOOLTIP_STYLE,
   FilterSelect,
@@ -44,6 +46,7 @@ interface SummaryViewProps {
   transactions?: BankrollTransaction[];
   onOpenScan?: () => void;
   onAddBet?: () => void;
+  onShareCalendar?: (input: Omit<CalendarShareInput, 'bankrollName' | 'unitValue'>) => void;
 }
 
 const TIME_FRAMES: { value: TimeFrame; label: string }[] = [
@@ -82,6 +85,7 @@ export function SummaryView({
   transactions = [],
   onOpenScan,
   onAddBet,
+  onShareCalendar,
 }: SummaryViewProps) {
   const [league, setLeague] = useState('*');
   const [timeFrame, setTimeFrame] = useState<TimeFrame>('All_Time');
@@ -205,10 +209,20 @@ export function SummaryView({
     for (let i = 0; i < startWeekday; i++) cells.push(null);
 
     let monthNet = 0;
+    let monthRisk = 0;
+    let settledCount = 0;
     let winDays = 0;
     let lossDays = 0;
     let bestDay = 0;
     let worstDay = 0;
+
+    const monthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`;
+    for (const b of bets) {
+      if (b.betDate.startsWith(monthPrefix) && b.result !== 'Pending') {
+        monthRisk += b.betAmount;
+        settledCount += 1;
+      }
+    }
 
     for (let d = 1; d <= daysInMonth; d++) {
       const iso = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -239,8 +253,18 @@ export function SummaryView({
       weeks.push({ days: slice, weekTotal, hasActivity });
     }
 
-    return { weeks, monthNet, winDays, lossDays, bestDay, worstDay };
-  }, [calYear, calMonth, dailyProfitMap]);
+    const monthRoi = monthRisk > 0 ? monthNet / monthRisk : null;
+    return {
+      weeks,
+      monthNet,
+      winDays,
+      lossDays,
+      bestDay,
+      worstDay,
+      settledCount,
+      monthRoi,
+    };
+  }, [calYear, calMonth, dailyProfitMap, bets]);
 
   function shiftMonth(delta: number) {
     const next = new Date(Date.UTC(calYear, calMonth + delta, 1));
@@ -363,7 +387,37 @@ export function SummaryView({
               </div>
 
               {chartMode === 'calendario' && (
-                <div className="inline-flex items-center gap-1">
+                <div className="inline-flex items-center gap-1.5">
+                  {onShareCalendar && (
+                    <button
+                      type="button"
+                      disabled={monthCalendar.settledCount === 0}
+                      onClick={() =>
+                        onShareCalendar({
+                          kind: 'calendar',
+                          monthLabel: MONTH_NAMES[calMonth],
+                          year: calYear,
+                          monthNet: monthCalendar.monthNet,
+                          winDays: monthCalendar.winDays,
+                          lossDays: monthCalendar.lossDays,
+                          bestDay: monthCalendar.bestDay,
+                          worstDay: monthCalendar.worstDay,
+                          roi: monthCalendar.monthRoi,
+                          settledCount: monthCalendar.settledCount,
+                        })
+                      }
+                      title={
+                        monthCalendar.settledCount === 0
+                          ? 'Registra al menos 1 apuesta liquidada en este mes'
+                          : 'Compartir resumen del mes'
+                      }
+                      aria-label="Compartir resumen del mes"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rule bg-paper-2 hover:bg-paper-3 text-xs font-semibold text-accent-hi cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span className="hidden sm:inline">Compartir</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => shiftMonth(-1)}

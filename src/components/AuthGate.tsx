@@ -9,6 +9,7 @@ import {
 import { Lock, LogIn, Mail, ShieldCheck, Sparkles, UserPlus } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
 import { FREE_MAX_AI_SCANS_PER_MONTH, isEarlyAdopterTimestamp } from '../lib/cloudStore';
+import { trackEvent } from '../lib/telemetry';
 import { InfoModal, type InfoModalTab } from './InfoModal';
 
 interface AuthGateProps {
@@ -80,6 +81,7 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
     setLoading(true);
     try {
       await signInWithPopup(auth, googleProvider);
+      trackEvent('auth_signup_completed', { method: 'google' });
     } catch (err) {
       setError(mapAuthError(err, 'login'));
     } finally {
@@ -103,6 +105,7 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
         if (displayName.trim()) {
           await updateProfile(cred.user, { displayName: displayName.trim() });
         }
+        trackEvent('auth_signup_completed', { method: 'email' });
       } else {
         await signInWithEmailAndPassword(auth, email.trim(), password);
       }

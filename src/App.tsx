@@ -28,7 +28,9 @@ import type {
   SportsbookRef,
   UserPlan,
 } from './types/bet';
-import { computeBets, formatCurrency, getCurrentWinStreak } from './lib/betMath';
+import { computeBets, calcFlatUnitStake, formatCurrency, getCurrentWinStreak } from './lib/betMath';
+import type { ShareCardInput } from './lib/shareCard';
+import { trackEvent } from './lib/telemetry';
 import { buildBankrollBySportsbook } from './lib/analytics';
 import {
   getBankrollPrefs,
@@ -71,6 +73,12 @@ import { BetLogView } from './views/BetLogView';
 
 const BetModal = lazy(() =>
   import('./components/BetModal').then((m) => ({ default: m.BetModal })),
+);
+const ShareCardModal = lazy(() =>
+  import('./components/ShareCardModal').then((m) => ({ default: m.ShareCardModal })),
+);
+const DeleteAccountModal = lazy(() =>
+  import('./components/DeleteAccountModal').then((m) => ({ default: m.DeleteAccountModal })),
 );
 const BankrollTrendedView = lazy(() =>
   import('./views/BankrollTrendedView').then((m) => ({ default: m.BankrollTrendedView })),
@@ -132,6 +140,8 @@ export default function App() {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [pendingLocalImport, setPendingLocalImport] = useState<AppState | null>(null);
   const [infoTab, setInfoTab] = useState<InfoModalTab | null>(null);
+  const [shareInput, setShareInput] = useState<ShareCardInput | null>(null);
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [paywallState, setPaywallState] = useState<{
     reason: PaywallReason;
     onFallbackLocalOcr?: () => void;
@@ -195,6 +205,7 @@ export default function App() {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('upgrade') === 'success') {
+      trackEvent('pro_activated', { source: 'checkout_redirect' });
       notify('¡Bienvenido a VaultKeeper PRO! Tu suscripción se activará en segundos.');
       params.delete('upgrade');
       const nextSearch = params.toString();
@@ -347,6 +358,10 @@ export default function App() {
     [bankrollSummary.rows],
   );
   const winStreak = useMemo(() => getCurrentWinStreak(computedBets), [computedBets]);
+  const activeUnitValue = useMemo(() => {
+    const prefs = state.ref.bankrollPrefs ?? getBankrollPrefs();
+    return calcFlatUnitStake(bankrollSummary.currentTotal, prefs.unitPct);
+  }, [bankrollSummary.currentTotal, state.ref.bankrollPrefs]);
 
   function openNewBet(mode: 'manual' | 'scan' = 'manual') {
     setEditingBet(null);
@@ -355,9 +370,11 @@ export default function App() {
   }
 
   function handleSaveBet(bet: Bet) {
+    let isNewBet = false;
     let nextRef: RefData | null = null;
     setState((prev) => {
       const exists = prev.bets.some((b) => b.id === bet.id);
+      isNewBet = !exists;
       const bets = exists
         ? prev.bets.map((b) => (b.id === bet.id ? bet : b))
         : [...prev.bets, bet];
@@ -402,6 +419,13 @@ export default function App() {
       }
     }
 
+    if (isNewBet) {
+      trackEvent('bet_created', {
+        mode: modalMode,
+        category: bet.betCategory,
+        legs: bet.legs?.length ?? 0,
+      });
+    }
     setModalOpen(false);
     setEditingBet(null);
     notify(editingBet ? 'Apuesta actualizada' : 'Apuesta guardada');
@@ -710,6 +734,11 @@ export default function App() {
     }
     setActiveBankrollId(nextBankrolls.some((b) => b.id === targetId) ? targetId : 'default');
     setShowOnboarding(false);
+    trackEvent('onboarding_completed', {
+      sportsbookCount: payload.sportsbooks.length,
+      unitPct: payload.prefs.unitPct,
+      basis: payload.prefs.basis,
+    });
     notify('Tu configuración en VaultKeeper está lista');
   }
 
@@ -1270,10 +1299,21 @@ export default function App() {
                             setState(getSeedState());
                             void signOut(auth!);
                           }}
-                          className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-error hover:bg-error-soft cursor-pointer whitespace-nowrap"
+                          className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-ink-2 hover:bg-paper-2 cursor-pointer whitespace-nowrap"
                         >
                           <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
                           <span>Cerrar sesión</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            setShowDeleteAccount(true);
+                          }}
+                          className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-error hover:bg-error-soft cursor-pointer whitespace-nowrap"
+                        >
+                          <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>Eliminar mi cuenta</span>
                         </button>
                       </>
                     )}
@@ -1386,6 +1426,13 @@ export default function App() {
               transactions={bankrollTransactions}
               onOpenScan={() => openNewBet('scan')}
               onAddBet={() => openNewBet('manual')}
+              onShareCalendar={(cal) =>
+                setShareInput({
+                  ...cal,
+                  bankrollName: activeBankroll.name,
+                  unitValue: activeUnitValue,
+                })
+              }
             />
           )}
           {activeTab === 'betlog' && (
@@ -1400,6 +1447,14 @@ export default function App() {
               }}
               onDelete={handleDeleteBet}
               onQuickResult={handleQuickResult}
+              onShareBet={(bet) =>
+                setShareInput({
+                  kind: 'bet',
+                  bet,
+                  bankrollName: activeBankroll.name,
+                  unitValue: activeUnitValue,
+                })
+              }
             />
           )}
           {activeTab === 'bankroll' && (
@@ -1566,6 +1621,30 @@ export default function App() {
 
       {infoTab && (
         <InfoModal tab={infoTab} onChangeTab={setInfoTab} onClose={() => setInfoTab(null)} />
+      )}
+
+      {shareInput && (
+        <Suspense fallback={null}>
+          <ShareCardModal
+            input={shareInput}
+            onClose={() => setShareInput(null)}
+            onNotify={(msg) => notify(msg)}
+          />
+        </Suspense>
+      )}
+
+      {showDeleteAccount && (
+        <Suspense fallback={null}>
+          <DeleteAccountModal
+            userEmail={user?.email}
+            onClose={() => setShowDeleteAccount(false)}
+            onDeleted={() => {
+              setShowDeleteAccount(false);
+              setState(getSeedState());
+              notify('Tu cuenta y todos tus datos han sido eliminados.');
+            }}
+          />
+        </Suspense>
       )}
 
       {syncStatus === 'saving' && !toast && (

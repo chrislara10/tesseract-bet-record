@@ -45,6 +45,7 @@ import {
 import { auth } from '../lib/firebase';
 import { FREE_MAX_AI_SCANS_PER_MONTH } from '../lib/cloudStore';
 import { canScanTicket, getRemainingFreeScans } from '../lib/scanQuota';
+import { trackEvent } from '../lib/telemetry';
 import {
   getBankrollPrefs,
   getPreferredSportsbook,
@@ -374,6 +375,7 @@ export function BetModal({
         setScanResult(parsed);
         applyParsedToForm(parsed);
         onTicketScanned?.();
+        trackEvent('ticket_scanned', { engine: 'proxy', status: 'success' });
         setScanProgress(100);
         setScanning(false);
         return;
@@ -387,6 +389,7 @@ export function BetModal({
           return;
         }
         const msg = err instanceof Error ? err.message : 'Error en servidor IA';
+        trackEvent('ticket_scanned', { engine: 'proxy', status: 'error' });
         setScanError(`Error en IA Visión: ${msg}`);
         setScanning(false);
         return;
@@ -402,12 +405,14 @@ export function BetModal({
         setScanResult(parsed);
         applyParsedToForm(parsed);
         onTicketScanned?.();
+        trackEvent('ticket_scanned', { engine: 'byok', status: 'success' });
         setScanProgress(100);
         setScanning(false);
         return;
       } catch (err) {
         if (seq !== scanSeqRef.current) return;
         const msg = err instanceof Error ? err.message : 'Error desconocido con Gemini';
+        trackEvent('ticket_scanned', { engine: 'byok', status: 'error' });
         setScanError(`Error en Gemini 4 Vision: ${msg}`);
         setScanning(false);
         return;
@@ -436,9 +441,11 @@ export function BetModal({
       setScanResult(parsed);
       applyParsedToForm(parsed);
       onTicketScanned?.();
+      trackEvent('ticket_scanned', { engine: 'tesseract', status: 'success' });
       setScanProgress(100);
     } catch {
       if (seq !== scanSeqRef.current) return;
+      trackEvent('ticket_scanned', { engine: 'tesseract', status: 'error' });
       setScanError(
         'No se pudo procesar la imagen. Intenta con otra captura o llena los campos manualmente.',
       );

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { LayoutList, Pencil, Plus, Search, Table as TableIcon, Trash2, X } from 'lucide-react';
+import { LayoutList, Pencil, Plus, Search, Share2, Table as TableIcon, Trash2, X } from 'lucide-react';
 import type { Bet, BetResult, ComputedBet, RefData } from '../types/bet';
 import { formatCurrency, formatOdds, formatPct } from '../lib/betMath';
 import { FilterSelect, Panel, ResultBadge, SignedMoney, SignedPct } from '../components/ui';
@@ -11,6 +11,7 @@ interface BetLogViewProps {
   onEdit: (bet: Bet) => void;
   onDelete: (id: string) => void;
   onQuickResult: (id: string, result: BetResult) => void;
+  onShareBet?: (bet: ComputedBet) => void;
 }
 
 function formatDayHeading(iso: string): string {
@@ -33,6 +34,7 @@ export function BetLogView({
   onEdit,
   onDelete,
   onQuickResult,
+  onShareBet,
 }: BetLogViewProps) {
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -129,6 +131,20 @@ export function BetLogView({
             )}
           </div>
           <div className="flex items-center gap-1 shrink-0">
+            {onShareBet && selectedBet.result !== 'Pending' && (
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseMobile?.();
+                  onShareBet(selectedBet);
+                }}
+                aria-label="Compartir apuesta"
+                className="p-2 rounded-xl border border-rule bg-paper-2 hover:bg-accent-soft text-accent-hi cursor-pointer"
+                title="Compartir tarjeta PNG"
+              >
+                <Share2 className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

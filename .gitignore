@@ -10,6 +10,7 @@ functions/lib/
 .env.*.local
 
 # Local caches & temporary files
+.firebase/
 .hallmark/
 *.traineddata
 .DS_Store

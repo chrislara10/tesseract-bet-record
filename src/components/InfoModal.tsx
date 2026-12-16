@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { FileText, HelpCircle, Lock, ShieldCheck, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, Copy, FileText, HelpCircle, Lock, ShieldCheck, X } from 'lucide-react';
 
 export type InfoModalTab = 'privacy' | 'terms' | 'support';
 
@@ -10,6 +10,8 @@ interface InfoModalProps {
 }
 
 export function InfoModal({ tab, onChangeTab, onClose }: InfoModalProps) {
+  const [copiedDiag, setCopiedDiag] = useState(false);
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') onClose();
@@ -17,6 +19,23 @@ export function InfoModal({ tab, onChangeTab, onClose }: InfoModalProps) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
+
+  async function copyDiagnostics() {
+    const info = [
+      'App: VaultKeeper Web',
+      `Fecha UTC: ${new Date().toISOString()}`,
+      `Pantalla: ${window.innerWidth}x${window.innerHeight}`,
+      `Plataforma: ${navigator.platform || 'unknown'}`,
+      `Idioma: ${navigator.language || 'es'}`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(info);
+      setCopiedDiag(true);
+      window.setTimeout(() => setCopiedDiag(false), 2500);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  }
 
   return (
     <div
@@ -128,7 +147,7 @@ export function InfoModal({ tab, onChangeTab, onClose }: InfoModalProps) {
                 ¿Encontraste un error al escanear un boleto o tienes dudas sobre tu cuenta o
                 suscripción PRO?
               </p>
-              <div className="rounded-xl bg-paper-2 border border-rule p-3.5 space-y-1.5">
+              <div className="rounded-xl bg-paper-2 border border-rule p-3.5 space-y-2">
                 <div className="text-muted">Correo de soporte directo</div>
                 <a
                   href="mailto:soporte@vaultkeeper.bet?subject=Soporte%20VaultKeeper"
@@ -136,6 +155,23 @@ export function InfoModal({ tab, onChangeTab, onClose }: InfoModalProps) {
                 >
                   soporte@vaultkeeper.bet
                 </a>
+                <button
+                  type="button"
+                  onClick={() => void copyDiagnostics()}
+                  className="bj-btn-secondary text-[11px] min-h-[32px] px-3 mt-1"
+                >
+                  {copiedDiag ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+                      <span>Diagnóstico copiado (sin datos privados)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Copiar diagnóstico técnico</span>
+                    </>
+                  )}
+                </button>
               </div>
               <p className="text-muted">
                 Tip: también puedes exportar tu respaldo completo en <code>.xlsx</code> o{' '}
