@@ -41,7 +41,7 @@ export function LeagueTrendedView({ bets, refData }: LeagueTrendedViewProps) {
           .filter(Boolean),
       ),
     ).sort();
-    return [{ value: '*', label: 'Todos (*)' }, ...active.map((t) => ({ value: t, label: t }))];
+    return [{ value: '*', label: 'Todos' }, ...active.map((t) => ({ value: t, label: t }))];
   }, [bets, league]);
 
   const dailyData = useMemo(
@@ -122,7 +122,7 @@ export function LeagueTrendedView({ bets, refData }: LeagueTrendedViewProps) {
               setTeam('*');
             }}
             options={[
-              { value: '*', label: 'Todas (*)' },
+              { value: '*', label: 'Todas' },
               ...refData.leagues.map((l) => ({ value: l, label: l })),
             ]}
           />
@@ -214,7 +214,7 @@ export function LeagueTrendedView({ bets, refData }: LeagueTrendedViewProps) {
 
         <Panel
           title={`${metric} · últimas ${weeksCount} semanas`}
-          subtitle="Agrupado por semana ISO (lunes a domingo)"
+          subtitle="Bloques móviles de 7 días hacia atrás"
         >
           <div className="p-5 h-72">
             <ResponsiveContainer width="100%" height="100%">

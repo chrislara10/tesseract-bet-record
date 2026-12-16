@@ -17,6 +17,46 @@ const STRIPE_PRO_PRICE_ID = defineSecret('STRIPE_PRO_PRICE_ID');
 
 const FREE_MAX_AI_SCANS_PER_MONTH = 10;
 const GEMINI_MODEL = 'gemini-4-hydrogen';
+const MAX_IMAGE_BASE64_CHARS = 11_000_000; // ~8 MB binary image
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+const ALLOWED_ORIGINS = [
+  'https://vaultkeeper.bet',
+  'https://www.vaultkeeper.bet',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
+const ALLOWED_ORIGIN_SET = new Set(ALLOWED_ORIGINS);
+
+function resolveSafeRedirectUrl(candidate: unknown, fallback: string): string {
+  if (typeof candidate !== 'string' || !candidate.trim()) return fallback;
+  try {
+    const parsed = new URL(candidate.trim());
+    if (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      ALLOWED_ORIGIN_SET.has(parsed.origin)
+    ) {
+      return parsed.toString();
+    }
+  } catch {
+    // invalid URL -> fall back to trusted default
+  }
+  return fallback;
+}
+
+function sanitizeLeaguesHint(leagues: unknown): string {
+  if (!Array.isArray(leagues)) return 'NBA, NFL, MLB, Soccer';
+  const cleaned = leagues
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.replace(/[\r\n\t]/g, ' ').trim().slice(0, 30))
+    .filter(Boolean)
+    .slice(0, 15);
+  return cleaned.length > 0 ? cleaned.join(', ') : 'NBA, NFL, MLB, Soccer';
+}
 
 async function requireUid(authHeader?: string): Promise<string | null> {
   if (!authHeader?.startsWith('Bearer ')) return null;
@@ -31,11 +71,11 @@ async function requireUid(authHeader?: string): Promise<string | null> {
 }
 
 /**
- * Server-side Gemini 4 Vision bet-slip scanner with strict free-tier monthly quota (5/mo)
+ * Server-side Gemini 4 Vision bet-slip scanner with strict free-tier monthly quota
  * and unlimited access for VaultKeeper PRO users. Keeps GEMINI_API_KEY off the browser.
  */
 export const scanBetSlip = onRequest(
-  { cors: true, secrets: [GEMINI_API_KEY], maxInstances: 20 },
+  { cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY], maxInstances: 20 },
   async (req, res) => {
     if (req.method !== 'POST') {
       res.status(405).json({ error: 'Method not allowed' });
@@ -57,26 +97,60 @@ export const scanBetSlip = onRequest(
       res.status(400).json({ error: 'Falta imageBase64.' });
       return;
     }
+    if (imageBase64.length > MAX_IMAGE_BASE64_CHARS) {
+      res.status(413).json({ error: 'La imagen es demasiado grande (máximo 8 MB).' });
+      return;
+    }
+
+    const safeMimeType =
+      typeof mimeType === 'string' && ALLOWED_IMAGE_MIME_TYPES.has(mimeType.toLowerCase())
+        ? mimeType.toLowerCase()
+        : 'image/png';
 
     const monthKey = new Date().toISOString().slice(0, 7);
-    const userSnap = await db.doc(`users/${uid}`).get();
-    const isPro = userSnap.exists && userSnap.data()?.plan === 'pro';
-
+    const userRef = db.doc(`users/${uid}`);
     const usageRef = db.doc(`users/${uid}/usage/${monthKey}`);
-    const usageSnap = await usageRef.get();
-    const used = Number(usageSnap.data()?.aiScans ?? 0);
 
-    if (!isPro && used >= FREE_MAX_AI_SCANS_PER_MONTH) {
-      res.status(402).json({
-        code: 'PAYWALL_REQUIRED',
-        error: `Alcanzaste el límite de ${FREE_MAX_AI_SCANS_PER_MONTH} escaneos IA gratis este mes.`,
+    // Atomically check & reserve monthly quota before invoking Gemini to prevent TOCTOU races.
+    let reserved = false;
+    try {
+      const allowed = await db.runTransaction(async (tx) => {
+        const [userSnap, usageSnap] = await Promise.all([tx.get(userRef), tx.get(usageRef)]);
+        const isPro = userSnap.exists && userSnap.data()?.plan === 'pro';
+        const used = Number(usageSnap.data()?.aiScans ?? 0);
+
+        if (!isPro && used >= FREE_MAX_AI_SCANS_PER_MONTH) {
+          return false;
+        }
+
+        tx.set(
+          usageRef,
+          {
+            aiScans: FieldValue.increment(1),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
+        return true;
       });
+
+      if (!allowed) {
+        res.status(402).json({
+          code: 'PAYWALL_REQUIRED',
+          error: `Alcanzaste el límite de ${FREE_MAX_AI_SCANS_PER_MONTH} escaneos IA gratis este mes.`,
+        });
+        return;
+      }
+      reserved = true;
+    } catch (err) {
+      console.error('scanBetSlip quota transaction error:', err);
+      res.status(500).json({ error: 'No se pudo verificar tu cuota de escaneos.' });
       return;
     }
 
     try {
       const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY.value() });
-      const leaguesHint = Array.isArray(leagues) ? leagues.slice(0, 15).join(', ') : 'NBA, NFL, MLB, Soccer';
+      const leaguesHint = sanitizeLeaguesHint(leagues);
       const prompt = [
         'You are an expert sports betting slip parser. Analyze this bet slip screenshot and return ONLY valid JSON.',
         'Read green checkmark = Win, red X = Loss, open/clock = Pending. Extract all unique legs for parlays/SGPs.',
@@ -88,7 +162,7 @@ export const scanBetSlip = onRequest(
         store: false,
         input: [
           { type: 'text', text: prompt },
-          { type: 'image', data: imageBase64, mime_type: mimeType || 'image/png' },
+          { type: 'image', data: imageBase64, mime_type: safeMimeType },
         ],
         response_format: {
           type: 'text',
@@ -96,18 +170,23 @@ export const scanBetSlip = onRequest(
         },
       });
 
-      await usageRef.set(
-        {
-          aiScans: FieldValue.increment(1),
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true },
-      );
-
       res.status(200).json({ rawText: interaction.output_text || '{}' });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Error interno de Gemini';
-      res.status(502).json({ error: msg });
+      console.error('scanBetSlip Gemini error:', err);
+      if (reserved) {
+        try {
+          await usageRef.set(
+            {
+              aiScans: FieldValue.increment(-1),
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true },
+          );
+        } catch (rollbackErr) {
+          console.error('scanBetSlip quota rollback error:', rollbackErr);
+        }
+      }
+      res.status(502).json({ error: 'No se pudo procesar la imagen con IA Visión. Intenta de nuevo.' });
     }
   },
 );
@@ -116,7 +195,7 @@ export const scanBetSlip = onRequest(
  * Creates a Stripe Checkout Session for VaultKeeper PRO monthly subscription.
  */
 export const createCheckoutSession = onRequest(
-  { cors: true, secrets: [STRIPE_SECRET_KEY, STRIPE_PRO_PRICE_ID], maxInstances: 10 },
+  { cors: ALLOWED_ORIGINS, secrets: [STRIPE_SECRET_KEY, STRIPE_PRO_PRICE_ID], maxInstances: 10 },
   async (req, res) => {
     if (req.method !== 'POST') {
       res.status(405).json({ error: 'Method not allowed' });
@@ -132,25 +211,60 @@ export const createCheckoutSession = onRequest(
       successUrl?: string;
       cancelUrl?: string;
     };
-    const userRecord = await authAdmin.getUser(uid);
-    const stripe = new Stripe(STRIPE_SECRET_KEY.value());
+    const safeSuccessUrl = resolveSafeRedirectUrl(
+      successUrl,
+      'https://vaultkeeper.bet/?upgrade=success',
+    );
+    const safeCancelUrl = resolveSafeRedirectUrl(cancelUrl, 'https://vaultkeeper.bet/');
 
-    const session = await stripe.checkout.sessions.create({
-      mode: 'subscription',
-      client_reference_id: uid,
-      customer_email: userRecord.email,
-      line_items: [{ price: STRIPE_PRO_PRICE_ID.value(), quantity: 1 }],
-      success_url: successUrl || 'https://vaultkeeper.bet/?upgrade=success',
-      cancel_url: cancelUrl || 'https://vaultkeeper.bet/',
-      metadata: { uid },
-    });
+    try {
+      const userRecord = await authAdmin.getUser(uid);
+      const stripe = new Stripe(STRIPE_SECRET_KEY.value());
 
-    res.status(200).json({ url: session.url });
+      const session = await stripe.checkout.sessions.create({
+        mode: 'subscription',
+        client_reference_id: uid,
+        customer_email: userRecord.email,
+        line_items: [{ price: STRIPE_PRO_PRICE_ID.value(), quantity: 1 }],
+        success_url: safeSuccessUrl,
+        cancel_url: safeCancelUrl,
+        metadata: { uid },
+      });
+
+      res.status(200).json({ url: session.url });
+    } catch (err) {
+      console.error('createCheckoutSession error:', err);
+      res.status(502).json({ error: 'No se pudo iniciar el pago con Stripe.' });
+    }
   },
 );
 
+async function updatePlanByCustomerId(
+  customerId: string,
+  plan: 'free' | 'pro',
+  subscriptionStatus: string,
+): Promise<void> {
+  if (!customerId) return;
+  const snap = await db
+    .collection('users')
+    .where('stripeCustomerId', '==', customerId)
+    .limit(1)
+    .get();
+  if (!snap.empty) {
+    await snap.docs[0].ref.set(
+      {
+        plan,
+        subscriptionStatus,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+  }
+}
+
 /**
- * Stripe Webhook: promotes user to VaultKeeper PRO on checkout completion and downgrades on cancel.
+ * Stripe Webhook: promotes user to VaultKeeper PRO on paid checkout completion,
+ * syncs subscription status changes, and downgrades on cancel/non-payment.
  */
 export const stripeWebhook = onRequest(
   { secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET], maxInstances: 10 },
@@ -170,10 +284,25 @@ export const stripeWebhook = onRequest(
       return;
     }
 
-    if (event.type === 'checkout.session.completed') {
+    // Idempotency guard: ignore duplicate webhook deliveries
+    const eventRef = db.doc(`stripe_events/${event.id}`);
+    try {
+      await eventRef.create({
+        type: event.type,
+        processedAt: FieldValue.serverTimestamp(),
+      });
+    } catch {
+      res.status(200).json({ received: true, duplicate: true });
+      return;
+    }
+
+    if (
+      event.type === 'checkout.session.completed' ||
+      event.type === 'checkout.session.async_payment_succeeded'
+    ) {
       const session = event.data.object as Stripe.Checkout.Session;
       const uid = session.client_reference_id || session.metadata?.uid;
-      if (uid) {
+      if (uid && session.payment_status === 'paid') {
         await db.doc(`users/${uid}`).set(
           {
             plan: 'pro',
@@ -184,9 +313,14 @@ export const stripeWebhook = onRequest(
           { merge: true },
         );
       }
-    } else if (event.type === 'customer.subscription.deleted') {
+    } else if (event.type === 'customer.subscription.updated') {
       const sub = event.data.object as Stripe.Subscription;
       const customerId = String(sub.customer || '');
+      const isProActive = sub.status === 'active' || sub.status === 'trialing';
+      await updatePlanByCustomerId(customerId, isProActive ? 'pro' : 'free', sub.status);
+    } else if (event.type === 'invoice.payment_failed') {
+      const invoice = event.data.object as Stripe.Invoice;
+      const customerId = String(invoice.customer || '');
       if (customerId) {
         const snap = await db
           .collection('users')
@@ -196,16 +330,58 @@ export const stripeWebhook = onRequest(
         if (!snap.empty) {
           await snap.docs[0].ref.set(
             {
-              plan: 'free',
-              subscriptionStatus: 'canceled',
+              subscriptionStatus: 'past_due',
               updatedAt: FieldValue.serverTimestamp(),
             },
             { merge: true },
           );
         }
       }
+    } else if (event.type === 'customer.subscription.deleted') {
+      const sub = event.data.object as Stripe.Subscription;
+      const customerId = String(sub.customer || '');
+      await updatePlanByCustomerId(customerId, 'free', 'canceled');
     }
 
     res.status(200).json({ received: true });
+  },
+);
+
+/**
+ * Creates a Stripe Billing Portal session so PRO users can self-manage or cancel subscriptions.
+ */
+export const createPortalSession = onRequest(
+  { cors: ALLOWED_ORIGINS, secrets: [STRIPE_SECRET_KEY], maxInstances: 10 },
+  async (req, res) => {
+    if (req.method !== 'POST') {
+      res.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
+    const uid = await requireUid(req.headers.authorization);
+    if (!uid) {
+      res.status(401).json({ error: 'No autorizado.' });
+      return;
+    }
+
+    try {
+      const userSnap = await db.doc(`users/${uid}`).get();
+      const customerId = String(userSnap.data()?.stripeCustomerId || '').trim();
+      if (!customerId) {
+        res.status(404).json({ error: 'No encontramos una suscripción activa asociada a tu cuenta.' });
+        return;
+      }
+
+      const { returnUrl } = (req.body ?? {}) as { returnUrl?: string };
+      const safeReturnUrl = resolveSafeRedirectUrl(returnUrl, 'https://vaultkeeper.bet/');
+      const stripe = new Stripe(STRIPE_SECRET_KEY.value());
+      const portal = await stripe.billingPortal.sessions.create({
+        customer: customerId,
+        return_url: safeReturnUrl,
+      });
+      res.status(200).json({ url: portal.url });
+    } catch (err) {
+      console.error('createPortalSession error:', err);
+      res.status(502).json({ error: 'No se pudo abrir el portal de suscripción.' });
+    }
   },
 );

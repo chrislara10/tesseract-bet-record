@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -27,6 +27,7 @@ import {
   buildLeagueProfitMatrix,
   buildSummaryByBetType,
   getLatestBetDate,
+  txSignedDelta,
 } from '../lib/analytics';
 import { formatCurrency, formatPct } from '../lib/betMath';
 import {
@@ -42,6 +43,7 @@ interface SummaryViewProps {
   refData: RefData;
   transactions?: BankrollTransaction[];
   onOpenScan?: () => void;
+  onAddBet?: () => void;
 }
 
 const TIME_FRAMES: { value: TimeFrame; label: string }[] = [
@@ -79,14 +81,24 @@ export function SummaryView({
   refData,
   transactions = [],
   onOpenScan,
+  onAddBet,
 }: SummaryViewProps) {
   const [league, setLeague] = useState('*');
   const [timeFrame, setTimeFrame] = useState<TimeFrame>('All_Time');
   const [chartMode, setChartMode] = useState<ChartMode>('calendario');
 
-  const latestDate = useMemo(() => getLatestBetDate(bets), [bets]);
+  const latestDate = useMemo(() => getLatestBetDate(bets, transactions), [bets, transactions]);
   const [calYear, setCalYear] = useState(() => Number(latestDate.slice(0, 4)) || 2021);
   const [calMonth, setCalMonth] = useState(() => (Number(latestDate.slice(5, 7)) || 1) - 1);
+
+  useEffect(() => {
+    const nextYear = Number(latestDate.slice(0, 4));
+    const nextMonth = Number(latestDate.slice(5, 7)) - 1;
+    if (Number.isFinite(nextYear) && nextYear > 0 && Number.isFinite(nextMonth) && nextMonth >= 0) {
+      setCalYear(nextYear);
+      setCalMonth(nextMonth);
+    }
+  }, [latestDate]);
 
   const summary = useMemo(
     () => buildSummaryByBetType(bets, refData, league, timeFrame),
@@ -149,7 +161,7 @@ export function SummaryView({
     };
   }, [bets]);
 
-  // Daily P&L map + Cumulative curve
+  // Daily P&L map + Cumulative curve (includes cashflow transactions in bankroll curve)
   const { dailyProfitMap, cumulativeSeries, dailySeries } = useMemo(() => {
     const map = new Map<string, { profit: number; count: number; pending: number }>();
     for (const b of bets) {
@@ -161,18 +173,28 @@ export function SummaryView({
       map.set(b.betDate, cur);
     }
 
-    const sortedDates = Array.from(map.keys()).sort();
+    const txByDate = new Map<string, number>();
+    for (const t of transactions) {
+      if (!t.date) continue;
+      txByDate.set(t.date, (txByDate.get(t.date) ?? 0) + txSignedDelta(t));
+    }
+
+    const sortedDates = Array.from(new Set([...map.keys(), ...txByDate.keys()])).sort();
     let running = bankroll.startingTotal;
     const cum: { date: string; balance: number }[] = [];
     const daily: { date: string; profit: number }[] = [];
     for (const d of sortedDates) {
-      const item = map.get(d)!;
-      running += item.profit;
+      const item = map.get(d);
+      const betProfit = item?.profit ?? 0;
+      const cashDelta = txByDate.get(d) ?? 0;
+      running += betProfit + cashDelta;
       cum.push({ date: d.slice(5), balance: Number(running.toFixed(2)) });
-      daily.push({ date: d.slice(5), profit: Number(item.profit.toFixed(2)) });
+      if (item && item.count > item.pending) {
+        daily.push({ date: d.slice(5), profit: Number(betProfit.toFixed(2)) });
+      }
     }
     return { dailyProfitMap: map, cumulativeSeries: cum, dailySeries: daily };
-  }, [bets, bankroll.startingTotal]);
+  }, [bets, transactions, bankroll.startingTotal]);
 
   // Monthly calendar rows with weekly totals (SEM.) + MES / DÍAS / MEJOR / PEOR
   const monthCalendar = useMemo(() => {
@@ -226,7 +248,7 @@ export function SummaryView({
     setCalMonth(next.getUTCMonth());
   }
 
-  const netProfit = bankroll.currentTotal - bankroll.startingTotal;
+  const netProfit = summary.total.profit;
   const chartData = leagueMatrix.rows.map((r) => ({
     league: r.league,
     profit: Number(r.overall.all.toFixed(2)),
@@ -234,6 +256,32 @@ export function SummaryView({
 
   return (
     <div className="space-y-6">
+      {bets.length === 0 && (onOpenScan || onAddBet) && (
+        <div className="bj-card p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-accent/30 bg-accent-soft/20">
+          <div className="space-y-1">
+            <h2 className="font-display text-base sm:text-lg font-bold text-ink">
+              Tu diario está listo — registra tu primera apuesta
+            </h2>
+            <p className="text-xs text-muted">
+              Sube una captura de tu boleto para llenado automático con IA Visión o ingrésala manualmente en segundos.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenScan && (
+              <button type="button" onClick={onOpenScan} className="bj-btn-primary">
+                <Camera className="w-4 h-4" aria-hidden="true" />
+                <span>Escanear boleto</span>
+              </button>
+            )}
+            {onAddBet && (
+              <button type="button" onClick={onAddBet} className="bj-btn-secondary">
+                <span>Registrar manual</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Top Filters + Quick Scan */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -248,7 +296,7 @@ export function SummaryView({
         {onOpenScan && (
           <button type="button" onClick={onOpenScan} className="bj-btn-primary">
             <Camera className="w-4 h-4" aria-hidden="true" />
-            <span>Escanear boleto (OCR)</span>
+            <span>Escanear boleto</span>
           </button>
         )}
       </div>
@@ -259,8 +307,8 @@ export function SummaryView({
         <div className="xl:col-span-7 space-y-6">
           {/* Signature Digital Banking Gradient Account Balance Card */}
           <div className="nb-account-card p-5 sm:p-6">
-            <div className="relative z-10 grid grid-cols-3 gap-4 items-center">
-              <div className="border-r border-white/20 pr-3">
+            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+              <div className="sm:border-r border-white/20 sm:pr-3">
                 <div className="text-[11px] font-semibold tracking-wider text-white/75">SALDO TOTAL</div>
                 <div className="num text-xl sm:text-2xl font-bold text-white mt-1">
                   {formatCurrency(bankroll.currentTotal)}
@@ -269,7 +317,7 @@ export function SummaryView({
                   desde {formatCurrency(bankroll.startingTotal)}
                 </div>
               </div>
-              <div className="border-r border-white/20 pr-3">
+              <div className="sm:border-r border-white/20 sm:pr-3 pt-2 sm:pt-0 border-t sm:border-t-0">
                 <div className="text-[11px] font-semibold tracking-wider text-white/75">BENEFICIO</div>
                 <div
                   className={`num text-xl sm:text-2xl font-bold mt-1 ${
@@ -282,7 +330,7 @@ export function SummaryView({
                   {summary.total.totalBets} apuestas
                 </div>
               </div>
-              <div>
+              <div className="pt-2 sm:pt-0 border-t sm:border-t-0 border-white/20">
                 <div className="text-[11px] font-semibold tracking-wider text-white/75">ROI / CLV</div>
                 <div
                   className={`num text-xl sm:text-2xl font-bold mt-1 ${
@@ -467,13 +515,13 @@ export function SummaryView({
                   <AreaChart data={cumulativeSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                     <defs>
                       <linearGradient id="bjTealFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#15a3a1" stopOpacity={0.28} />
-                        <stop offset="95%" stopColor="#15a3a1" stopOpacity={0.02} />
+                        <stop offset="5%" stopColor="#4c9aff" stopOpacity={0.34} />
+                        <stop offset="95%" stopColor="#4c9aff" stopOpacity={0.02} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e9e3d4" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#6f665a' }} />
-                    <YAxis tick={{ fontSize: 11, fill: '#6f665a' }} tickFormatter={(v) => `$${v}`} domain={['auto', 'auto']} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--color-rule)" vertical={false} />
+                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: 'var(--color-muted)' }} />
+                    <YAxis tick={{ fontSize: 11, fill: 'var(--color-muted)' }} tickFormatter={(v) => `$${v}`} domain={['auto', 'auto']} />
                     <Tooltip
                       formatter={(v: number) => [formatCurrency(v), 'Saldo']}
                       contentStyle={TOOLTIP_STYLE}
@@ -481,7 +529,7 @@ export function SummaryView({
                     <Area
                       type="monotone"
                       dataKey="balance"
-                      stroke="#15a3a1"
+                      stroke="#4c9aff"
                       strokeWidth={2.5}
                       fill="url(#bjTealFill)"
                     />
@@ -492,16 +540,16 @@ export function SummaryView({
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={dailySeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e9e3d4" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#6f665a' }} />
-                    <YAxis tick={{ fontSize: 11, fill: '#6f665a' }} tickFormatter={(v) => `$${v}`} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--color-rule)" vertical={false} />
+                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: 'var(--color-muted)' }} />
+                    <YAxis tick={{ fontSize: 11, fill: 'var(--color-muted)' }} tickFormatter={(v) => `$${v}`} />
                     <Tooltip
                       formatter={(v: number) => [formatCurrency(v, true), 'Profit']}
                       contentStyle={TOOLTIP_STYLE}
                     />
                     <Bar dataKey="profit" radius={[6, 6, 0, 0]}>
                       {dailySeries.map((d) => (
-                        <Cell key={d.date} fill={d.profit >= 0 ? '#1e8e4e' : '#c4452f'} />
+                        <Cell key={d.date} fill={d.profit >= 0 ? '#36b37e' : '#ff5630'} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -763,9 +811,9 @@ export function SummaryView({
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e9e3d4" vertical={false} />
-                  <XAxis dataKey="league" tick={{ fontSize: 12, fill: '#221d17', fontWeight: 600 }} />
-                  <YAxis tick={{ fontSize: 11, fill: '#6f665a' }} tickFormatter={(v) => `$${v}`} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-rule)" vertical={false} />
+                  <XAxis dataKey="league" tick={{ fontSize: 12, fill: 'var(--color-ink-2)', fontWeight: 600 }} />
+                  <YAxis tick={{ fontSize: 11, fill: 'var(--color-muted)' }} tickFormatter={(v) => `$${v}`} />
                   <Tooltip
                     formatter={(val: number) => [formatCurrency(val, true), 'Profit']}
                     contentStyle={TOOLTIP_STYLE}
@@ -774,7 +822,7 @@ export function SummaryView({
                     {chartData.map((entry) => (
                       <Cell
                         key={entry.league}
-                        fill={entry.profit >= 0 ? '#15a3a1' : '#c4452f'}
+                        fill={entry.profit >= 0 ? '#36b37e' : '#ff5630'}
                       />
                     ))}
                   </Bar>

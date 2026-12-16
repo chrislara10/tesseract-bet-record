@@ -161,15 +161,31 @@ export function computeBets(bets: Bet[], ref: RefData): ComputedBet[] {
   });
 }
 
-export function formatCurrency(value: number | null | undefined, signed = false): string {
+function getActiveCurrencySymbol(): string {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const code = localStorage.getItem('bettracker.currency');
+      if (code === 'EUR') return '€';
+    }
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+  return '$';
+}
+
+export function formatCurrency(
+  value: number | null | undefined,
+  signed = false,
+  symbol = getActiveCurrencySymbol(),
+): string {
   if (value == null || !Number.isFinite(value)) return '-';
   const abs = Math.abs(value).toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-  if (value < 0) return `-$${abs}`;
-  if (signed && value > 0) return `+$${abs}`;
-  return `$${abs}`;
+  if (value < 0) return `-${symbol}${abs}`;
+  if (signed && value > 0) return `+${symbol}${abs}`;
+  return `${symbol}${abs}`;
 }
 
 export function formatPct(value: number | null | undefined, decimals = 1, signed = false): string {

@@ -1,16 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   Camera,
+  Check,
   ChevronDown,
   Cloud,
+  CreditCard,
   Crown,
   Download,
   LogOut,
+  Pencil,
   Plus,
   RotateCcw,
   SlidersHorizontal,
   Trash,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type {
@@ -27,8 +31,9 @@ import type {
 import { computeBets, formatCurrency, getCurrentWinStreak } from './lib/betMath';
 import { buildBankrollBySportsbook } from './lib/analytics';
 import {
-  clearBetsOnly,
+  getBankrollPrefs,
   getSeedState,
+  hasCustomLocalState,
   loadState,
   saveBankrollPrefs,
   saveState,
@@ -38,10 +43,10 @@ import {
   getLocalMonthlyScanCount,
   incrementLocalMonthlyScanCount,
 } from './lib/scanQuota';
-import { exportToCsv, exportToXlsx, parseWorkbookBuffer } from './lib/excelIO';
 import { auth, isFirebaseConfigured } from './lib/firebase';
 import {
   deleteUserBet,
+  deleteUserBetsBatch,
   ensureUserProfile,
   FREE_MAX_AI_SCANS_PER_MONTH,
   getFreeMaxBankrolls,
@@ -57,16 +62,31 @@ import {
   subscribeUserUsage,
 } from './lib/cloudStore';
 import { AuthGate } from './components/AuthGate';
-import { BetModal } from './components/BetModal';
+import { InfoModal, type InfoModalTab } from './components/InfoModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { PaywallModal, type PaywallReason } from './components/PaywallModal';
+import { ConfirmDialog } from './components/ui';
 import { SummaryView } from './views/SummaryView';
 import { BetLogView } from './views/BetLogView';
-import { BankrollTrendedView } from './views/BankrollTrendedView';
-import { LeagueTrendedView } from './views/LeagueTrendedView';
-import { ComparisonView } from './views/ComparisonView';
-import { TeamCompTrendedView } from './views/TeamCompTrendedView';
-import { RefView } from './views/RefView';
+
+const BetModal = lazy(() =>
+  import('./components/BetModal').then((m) => ({ default: m.BetModal })),
+);
+const BankrollTrendedView = lazy(() =>
+  import('./views/BankrollTrendedView').then((m) => ({ default: m.BankrollTrendedView })),
+);
+const LeagueTrendedView = lazy(() =>
+  import('./views/LeagueTrendedView').then((m) => ({ default: m.LeagueTrendedView })),
+);
+const ComparisonView = lazy(() =>
+  import('./views/ComparisonView').then((m) => ({ default: m.ComparisonView })),
+);
+const TeamCompTrendedView = lazy(() =>
+  import('./views/TeamCompTrendedView').then((m) => ({ default: m.TeamCompTrendedView })),
+);
+const RefView = lazy(() =>
+  import('./views/RefView').then((m) => ({ default: m.RefView })),
+);
 
 type TabId =
   | 'summary'
@@ -106,7 +126,12 @@ export default function App() {
   const [activeBankrollId, setActiveBankrollId] = useState('default');
   const [bankrollMenuOpen, setBankrollMenuOpen] = useState(false);
   const [newBankrollName, setNewBankrollName] = useState('');
+  const [renamingBankrollId, setRenamingBankrollId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [portalLoading, setPortalLoading] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [pendingLocalImport, setPendingLocalImport] = useState<AppState | null>(null);
+  const [infoTab, setInfoTab] = useState<InfoModalTab | null>(null);
   const [paywallState, setPaywallState] = useState<{
     reason: PaywallReason;
     onFallbackLocalOcr?: () => void;
@@ -118,11 +143,24 @@ export default function App() {
   const [editingBet, setEditingBet] = useState<Bet | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    undoLabel?: string;
+    onUndo?: () => void;
+  } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    tone?: 'danger' | 'primary';
+    onConfirm: () => void;
+  } | null>(null);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'error'>('idle');
+  const toastTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const cloudActive = Boolean(isFirebaseConfigured && user && !demoMode);
-  const isAdmin = isAdminEmail(user?.email);
+  const isAdmin = isAdminEmail(user?.email) && Boolean(user?.emailVerified);
   const freeMaxBankrolls = getFreeMaxBankrolls(userCreatedAtMs);
   const scanUserKey = cloudActive && user ? user.uid : 'local';
   const aiScansUsed = Math.max(cloudAiScansUsed, localScansUsed);
@@ -143,6 +181,43 @@ export default function App() {
     [bankrolls, activeBankrollId],
   );
 
+  // Per-bankroll sportsbooks isolation (backward-compatible with legacy root ref.sportsbooks)
+  const activeRef: RefData = useMemo(() => {
+    const profileBooks = activeBankroll?.sportsbooks;
+    if (Array.isArray(profileBooks)) {
+      return { ...state.ref, sportsbooks: profileBooks };
+    }
+    return state.ref;
+  }, [state.ref, activeBankroll]);
+
+  // Detect post-Stripe Checkout return (?upgrade=success)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('upgrade') === 'success') {
+      notify('¡Bienvenido a VaultKeeper PRO! Tu suscripción se activará en segundos.');
+      params.delete('upgrade');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, []);
+
+  // Close header dropdowns and confirm dialog on Escape
+  useEffect(() => {
+    if (!bankrollMenuOpen && !menuOpen && !accountMenuOpen && !confirmDialog) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setBankrollMenuOpen(false);
+        setMenuOpen(false);
+        setAccountMenuOpen(false);
+        setConfirmDialog(null);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [bankrollMenuOpen, menuOpen, accountMenuOpen, confirmDialog]);
+
   // Firebase Auth listener
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) return;
@@ -151,7 +226,9 @@ export default function App() {
       setAuthReady(true);
       if (nextUser) {
         setDemoMode(false);
-        void ensureUserProfile(nextUser);
+        void ensureUserProfile(nextUser).catch(() => {
+          notify('No se pudo inicializar tu perfil en la nube.');
+        });
       } else {
         setUserPlan('free');
         setUserCreatedAtMs(null);
@@ -193,6 +270,12 @@ export default function App() {
       if (!existsInCloud || ref.onboarded === false) {
         setShowOnboarding(true);
       }
+      if (!existsInCloud && hasCustomLocalState()) {
+        const localSaved = loadState();
+        if (localSaved.bets.length > 0) {
+          setPendingLocalImport(localSaved);
+        }
+      }
     });
     const unsubCatalog = subscribeGlobalCatalog((catalog) => {
       setState((prev) => ({
@@ -221,9 +304,23 @@ export default function App() {
     if (!cloudActive) saveState(state);
   }, [state, cloudActive]);
 
-  function notify(msg: string) {
-    setToast(msg);
-    window.setTimeout(() => setToast(null), 3200);
+  function notify(msg: string, undo?: { label: string; onUndo: () => void }) {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setToast({ message: msg, undoLabel: undo?.label, onUndo: undo?.onUndo });
+    toastTimerRef.current = window.setTimeout(
+      () => setToast(null),
+      undo ? 5500 : 3200,
+    );
+  }
+
+  function runCloudSync(promise: Promise<void>, errorMsg: string) {
+    setSyncStatus('saving');
+    void promise
+      .then(() => setSyncStatus('idle'))
+      .catch(() => {
+        setSyncStatus('error');
+        notify(errorMsg);
+      });
   }
 
   const bankrollBets = useMemo(() => {
@@ -237,12 +334,12 @@ export default function App() {
   }, [state.ref.transactions, activeBankroll]);
 
   const computedBets = useMemo(
-    () => computeBets(bankrollBets, state.ref),
-    [bankrollBets, state.ref],
+    () => computeBets(bankrollBets, activeRef),
+    [bankrollBets, activeRef],
   );
   const bankrollSummary = useMemo(
-    () => buildBankrollBySportsbook(computedBets, state.ref, bankrollTransactions),
-    [computedBets, state.ref, bankrollTransactions],
+    () => buildBankrollBySportsbook(computedBets, activeRef, bankrollTransactions),
+    [computedBets, activeRef, bankrollTransactions],
   );
   const sportsbookBalances = useMemo(
     () =>
@@ -265,23 +362,44 @@ export default function App() {
         ? prev.bets.map((b) => (b.id === bet.id ? bet : b))
         : [...prev.bets, bet];
 
+      const targetId = bet.bankrollId ?? activeBankroll.id;
       const tags =
         bet.tag && !prev.ref.tags.includes(bet.tag)
           ? [...prev.ref.tags, bet.tag]
           : prev.ref.tags;
-      const sportsbooks =
-        bet.sportsbook && !prev.ref.sportsbooks.some((s) => s.name === bet.sportsbook)
-          ? [...prev.ref.sportsbooks, { name: bet.sportsbook, startingBalance: 0 }]
-          : prev.ref.sportsbooks;
-      if (tags !== prev.ref.tags || sportsbooks !== prev.ref.sportsbooks) {
-        nextRef = { ...prev.ref, tags, sportsbooks };
+      const currentProfile = (prev.ref.bankrolls ?? []).find((b) => b.id === targetId);
+      const currentBooks = currentProfile?.sportsbooks ?? prev.ref.sportsbooks;
+      const hasBook =
+        !bet.sportsbook || currentBooks.some((s) => s.name === bet.sportsbook);
+      const updatedBooks = hasBook
+        ? currentBooks
+        : [...currentBooks, { name: bet.sportsbook, startingBalance: 0 }];
+
+      if (tags !== prev.ref.tags || !hasBook) {
+        const nextBankrolls = (prev.ref.bankrolls ?? []).map((b) =>
+          b.id === targetId ? { ...b, sportsbooks: updatedBooks } : b,
+        );
+        nextRef = {
+          ...prev.ref,
+          tags,
+          sportsbooks: targetId === 'default' || !prev.ref.bankrolls?.length ? updatedBooks : prev.ref.sportsbooks,
+          ...(prev.ref.bankrolls?.length ? { bankrolls: nextBankrolls } : {}),
+        };
       }
       return { ...prev, bets, ref: nextRef ?? prev.ref };
     });
 
     if (cloudActive && user) {
-      void saveUserBet(user.uid, bet);
-      if (nextRef) void saveUserRef(user.uid, nextRef);
+      runCloudSync(
+        saveUserBet(user.uid, bet),
+        'No se pudo guardar la apuesta en la nube. Revisa tu conexión.',
+      );
+      if (nextRef) {
+        runCloudSync(
+          saveUserRef(user.uid, nextRef),
+          'No se pudieron sincronizar tus ajustes en la nube.',
+        );
+      }
     }
 
     setModalOpen(false);
@@ -290,14 +408,38 @@ export default function App() {
   }
 
   function handleDeleteBet(id: string) {
+    const deleted = state.bets.find((b) => b.id === id);
     setState((prev) => ({
       ...prev,
       bets: prev.bets.filter((b) => b.id !== id),
     }));
     if (cloudActive && user) {
-      void deleteUserBet(user.uid, id);
+      runCloudSync(
+        deleteUserBet(user.uid, id),
+        'No se pudo eliminar la apuesta en la nube.',
+      );
     }
-    notify('Apuesta eliminada');
+    notify(
+      'Apuesta eliminada',
+      deleted
+        ? {
+            label: 'Deshacer',
+            onUndo: () => {
+              setState((prev) =>
+                prev.bets.some((b) => b.id === deleted.id)
+                  ? prev
+                  : { ...prev, bets: [...prev.bets, deleted] },
+              );
+              if (cloudActive && user) {
+                runCloudSync(
+                  saveUserBet(user.uid, deleted),
+                  'No se pudo restaurar la apuesta en la nube.',
+                );
+              }
+            },
+          }
+        : undefined,
+    );
   }
 
   function handleQuickResult(id: string, result: BetResult) {
@@ -313,14 +455,30 @@ export default function App() {
       }),
     }));
     if (cloudActive && user && updated) {
-      void saveUserBet(user.uid, updated);
+      runCloudSync(
+        saveUserBet(user.uid, updated),
+        'No se pudo actualizar el resultado en la nube.',
+      );
     }
   }
 
   function handleRefChange(ref: RefData) {
-    setState((prev) => ({ ...prev, ref }));
+    const targetId = activeBankroll.id;
+    const existingBankrolls = ref.bankrolls ?? state.ref.bankrolls ?? bankrolls;
+    const syncedBankrolls = existingBankrolls.map((b) =>
+      b.id === targetId ? { ...b, sportsbooks: ref.sportsbooks } : b,
+    );
+    const mergedRef: RefData = {
+      ...ref,
+      sportsbooks: targetId === 'default' ? ref.sportsbooks : state.ref.sportsbooks,
+      bankrolls: syncedBankrolls,
+    };
+    setState((prev) => ({ ...prev, ref: mergedRef }));
     if (cloudActive && user) {
-      void saveUserRef(user.uid, ref);
+      runCloudSync(
+        saveUserRef(user.uid, mergedRef),
+        'No se pudieron guardar tus ajustes en la nube.',
+      );
     }
   }
 
@@ -341,12 +499,37 @@ export default function App() {
   }
 
   function handleDeleteTransaction(id: string) {
+    const deletedTx = (state.ref.transactions ?? []).find((t) => t.id === id);
     const nextRef: RefData = {
       ...state.ref,
       transactions: (state.ref.transactions ?? []).filter((t) => t.id !== id),
     };
     handleRefChange(nextRef);
-    notify('Movimiento eliminado');
+    notify(
+      'Movimiento eliminado',
+      deletedTx
+        ? {
+            label: 'Deshacer',
+            onUndo: () => {
+              setState((prev) => {
+                const current = prev.ref.transactions ?? [];
+                if (current.some((t) => t.id === deletedTx.id)) return prev;
+                const restoredRef: RefData = {
+                  ...prev.ref,
+                  transactions: [...current, deletedTx],
+                };
+                if (cloudActive && user) {
+                  runCloudSync(
+                    saveUserRef(user.uid, restoredRef),
+                    'No se pudo restaurar el movimiento en la nube.',
+                  );
+                }
+                return { ...prev, ref: restoredRef };
+              });
+            },
+          }
+        : undefined,
+    );
   }
 
   async function handleSaveGlobalCatalog(
@@ -375,16 +558,111 @@ export default function App() {
       id: `br-${Date.now().toString(36)}`,
       name: cleanName.slice(0, 40),
       createdAt: new Date().toISOString().slice(0, 10),
+      sportsbooks: activeRef.sportsbooks.map((sb) => ({ name: sb.name, startingBalance: 0 })),
     };
     const nextRef: RefData = {
       ...state.ref,
       bankrolls: [...bankrolls, created],
     };
-    handleRefChange(nextRef);
+    setState((prev) => ({ ...prev, ref: nextRef }));
+    if (cloudActive && user) {
+      runCloudSync(
+        saveUserRef(user.uid, nextRef),
+        'No se pudo guardar el nuevo bankroll en la nube.',
+      );
+    }
     setActiveBankrollId(created.id);
     setNewBankrollName('');
     setBankrollMenuOpen(false);
     notify(`Bankroll "${created.name}" creado`);
+  }
+
+  function handleRenameBankroll(id: string) {
+    const clean = renameDraft.trim().slice(0, 40);
+    if (!clean) {
+      setRenamingBankrollId(null);
+      return;
+    }
+    const nextBankrolls = bankrolls.map((b) => (b.id === id ? { ...b, name: clean } : b));
+    const nextRef: RefData = { ...state.ref, bankrolls: nextBankrolls };
+    setState((prev) => ({ ...prev, ref: nextRef }));
+    if (cloudActive && user) {
+      runCloudSync(
+        saveUserRef(user.uid, nextRef),
+        'No se pudo renombrar el bankroll en la nube.',
+      );
+    }
+    setRenamingBankrollId(null);
+    notify(`Bankroll renombrado a "${clean}"`);
+  }
+
+  function handleDeleteBankroll(br: BankrollProfile) {
+    if (bankrolls.length <= 1) return;
+    setBankrollMenuOpen(false);
+    const affectedBets = state.bets.filter((b) => (b.bankrollId ?? 'default') === br.id);
+    setConfirmDialog({
+      title: `¿Eliminar bankroll "${br.name}"?`,
+      message: `Se eliminará este perfil y sus ${affectedBets.length} apuesta(s) y movimientos asociados. Esta acción no se puede deshacer.`,
+      confirmLabel: 'Eliminar bankroll',
+      tone: 'danger',
+      onConfirm: () => {
+        const remaining = bankrolls.filter((b) => b.id !== br.id);
+        const nextActiveId = activeBankroll.id === br.id ? remaining[0].id : activeBankroll.id;
+        const nextRef: RefData = {
+          ...state.ref,
+          bankrolls: remaining,
+          transactions: (state.ref.transactions ?? []).filter(
+            (t) => (t.bankrollId ?? 'default') !== br.id,
+          ),
+        };
+        const toDeleteIds = affectedBets.map((b) => b.id);
+        setState((prev) => ({
+          bets: prev.bets.filter((b) => (b.bankrollId ?? 'default') !== br.id),
+          ref: nextRef,
+        }));
+        setActiveBankrollId(nextActiveId);
+        if (cloudActive && user) {
+          runCloudSync(
+            Promise.all([
+              saveUserRef(user.uid, nextRef),
+              toDeleteIds.length > 0 ? deleteUserBetsBatch(user.uid, toDeleteIds) : Promise.resolve(),
+            ]).then(() => undefined),
+            'No se pudo eliminar el bankroll en la nube.',
+          );
+        }
+        setConfirmDialog(null);
+        notify(`Bankroll "${br.name}" eliminado`);
+      },
+    });
+  }
+
+  async function handleOpenCustomerPortal() {
+    const functionsUrl = (import.meta.env.VITE_FUNCTIONS_URL as string | undefined)?.trim();
+    if (!functionsUrl || !auth?.currentUser) {
+      notify('El portal de suscripción estará disponible al desplegar Cloud Functions.');
+      return;
+    }
+    setPortalLoading(true);
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch(`${functionsUrl.replace(/\/$/, '')}/createPortalSession`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ returnUrl: window.location.href }),
+      });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || 'No se pudo abrir el portal de Stripe.');
+      }
+      window.location.href = data.url;
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Error al abrir portal de facturación.');
+    } finally {
+      setPortalLoading(false);
+    }
   }
 
   function handleOnboardingComplete(payload: {
@@ -395,37 +673,91 @@ export default function App() {
     const firstBook = payload.sportsbooks[0]?.name ?? '';
     if (firstBook) setPreferredSportsbook(firstBook);
     saveBankrollPrefs(payload.prefs);
-    const firstBankroll: BankrollProfile = {
-      id: 'default',
-      name: payload.bankrollName,
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
+    const existingBankrolls = state.ref.bankrolls ?? [];
+    const targetId = activeBankroll?.id ?? 'default';
+    const nextBankrolls: BankrollProfile[] =
+      existingBankrolls.length > 0
+        ? existingBankrolls.map((b) =>
+            b.id === targetId
+              ? { ...b, name: payload.bankrollName, sportsbooks: payload.sportsbooks }
+              : b,
+          )
+        : [
+            {
+              id: 'default',
+              name: payload.bankrollName,
+              createdAt: new Date().toISOString().slice(0, 10),
+              sportsbooks: payload.sportsbooks,
+            },
+          ];
     const nextRef: RefData = {
       ...state.ref,
-      sportsbooks: payload.sportsbooks,
-      bankrolls: [firstBankroll],
+      sportsbooks:
+        targetId === 'default' || existingBankrolls.length === 0
+          ? payload.sportsbooks
+          : state.ref.sportsbooks,
+      bankrolls: nextBankrolls,
       onboarded: true,
       preferredSportsbook: firstBook || undefined,
       bankrollPrefs: payload.prefs,
     };
-    handleRefChange(nextRef);
-    setActiveBankrollId('default');
+    setState((prev) => ({ ...prev, ref: nextRef }));
+    if (cloudActive && user) {
+      runCloudSync(
+        saveUserRef(user.uid, nextRef),
+        'No se pudieron guardar tus ajustes en la nube.',
+      );
+    }
+    setActiveBankrollId(nextBankrolls.some((b) => b.id === targetId) ? targetId : 'default');
     setShowOnboarding(false);
-    notify('Tu cuenta en VaultKeeper está lista');
+    notify('Tu configuración en VaultKeeper está lista');
   }
 
   async function handleFileImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+    if (file.size > MAX_IMPORT_BYTES) {
+      notify('El archivo excede el límite permitido de 10 MB.');
+      e.target.value = '';
+      setMenuOpen(false);
+      return;
+    }
     try {
-      const buf = await file.arrayBuffer();
-      const imported = parseWorkbookBuffer(buf, state.ref);
-      setState(imported);
+      const [{ parseWorkbookBuffer }, buf] = await Promise.all([
+        import('./lib/excelIO'),
+        file.arrayBuffer(),
+      ]);
+      const imported = parseWorkbookBuffer(buf, activeRef);
+      const taggedBets = imported.bets.map((b) => ({
+        ...b,
+        bankrollId: b.bankrollId || activeBankroll.id,
+      }));
+      const updatedBankrolls = bankrolls.map((br) =>
+        br.id === activeBankroll.id ? { ...br, sportsbooks: imported.ref.sportsbooks } : br,
+      );
+      const mergedRef: RefData = {
+        ...state.ref,
+        ...imported.ref,
+        sportsbooks:
+          activeBankroll.id === 'default' ? imported.ref.sportsbooks : state.ref.sportsbooks,
+        bankrolls: updatedBankrolls,
+        transactions: imported.ref.transactions ?? state.ref.transactions,
+      };
+      setState((prev) => ({
+        bets: [
+          ...prev.bets.filter((b) => (b.bankrollId ?? 'default') !== activeBankroll.id),
+          ...taggedBets,
+        ],
+        ref: mergedRef,
+      }));
       if (cloudActive && user) {
-        await saveUserBetsBatch(user.uid, imported.bets);
-        await saveUserRef(user.uid, imported.ref);
+        const oldIds = bankrollBets.map((b) => b.id);
+        await deleteUserBetsBatch(user.uid, oldIds);
+        await saveUserBetsBatch(user.uid, taggedBets);
+        await saveUserRef(user.uid, mergedRef);
       }
-      notify(`Importadas ${imported.bets.length} apuestas desde ${file.name}`);
+      notify(`Importadas ${taggedBets.length} apuestas desde ${file.name}`);
     } catch {
       notify('No se pudo leer el archivo. Verifica que sea .xlsx o .csv válido.');
     } finally {
@@ -488,7 +820,12 @@ export default function App() {
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setBankrollMenuOpen((v) => !v)}
+                onClick={() => {
+                  setBankrollMenuOpen((v) => !v);
+                  setMenuOpen(false);
+                  setAccountMenuOpen(false);
+                }}
+                aria-expanded={bankrollMenuOpen}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-paper-2/90 border border-rule text-xs font-semibold text-ink-2 hover:text-ink hover:border-white/25 transition-colors cursor-pointer"
                 title="Cambiar o crear Bankroll"
               >
@@ -497,7 +834,7 @@ export default function App() {
               </button>
 
               {bankrollMenuOpen && (
-                <div className="bj-card-solid absolute left-0 mt-2 w-64 p-2.5 z-40 space-y-2">
+                <div className="bj-card-solid absolute left-0 mt-2 w-72 p-2.5 z-40 space-y-2">
                   <div className="flex items-center justify-between px-1.5 text-[11px] text-muted">
                     <span className="font-semibold">Mis Bankrolls</span>
                     <span className="num">
@@ -509,23 +846,81 @@ export default function App() {
                   <div className="space-y-1">
                     {bankrolls.map((br) => {
                       const active = br.id === activeBankroll.id;
+                      const isRenaming = renamingBankrollId === br.id;
+                      if (isRenaming) {
+                        return (
+                          <form
+                            key={br.id}
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              handleRenameBankroll(br.id);
+                            }}
+                            className="flex items-center gap-1"
+                          >
+                            <input
+                              value={renameDraft}
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                              maxLength={40}
+                              autoFocus
+                              aria-label="Nuevo nombre de bankroll"
+                              className="bj-input flex-1 text-xs min-h-[32px] py-1"
+                            />
+                            <button
+                              type="submit"
+                              aria-label="Guardar nombre"
+                              className="p-1.5 rounded-lg bg-accent text-white cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </form>
+                        );
+                      }
                       return (
-                        <button
+                        <div
                           key={br.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveBankrollId(br.id);
-                            setBankrollMenuOpen(false);
-                          }}
-                          className={`w-full px-3 py-2 rounded-xl text-left text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                          className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors ${
                             active
                               ? 'bg-accent-soft text-accent-hi border border-accent/35'
                               : 'text-ink-2 hover:bg-paper-2'
                           }`}
                         >
-                          <span className="truncate">{br.name}</span>
-                          {active && <span className="text-[10px]">Activo</span>}
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveBankrollId(br.id);
+                              setBankrollMenuOpen(false);
+                            }}
+                            className="flex-1 text-left truncate py-0.5 cursor-pointer"
+                          >
+                            {br.name}
+                          </button>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            {active && <span className="text-[10px] mr-1">Activo</span>}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingBankrollId(br.id);
+                                setRenameDraft(br.name);
+                              }}
+                              aria-label={`Renombrar ${br.name}`}
+                              title="Renombrar"
+                              className="p-1 rounded-md text-muted hover:text-ink cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                            {bankrolls.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteBankroll(br)}
+                                aria-label={`Eliminar ${br.name}`}
+                                title="Eliminar bankroll"
+                                className="p-1 rounded-md text-muted hover:text-error cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
@@ -630,7 +1025,8 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
+                      const { exportToXlsx } = await import('./lib/excelIO');
                       exportToXlsx(state);
                       setMenuOpen(false);
                       notify('Archivo .xlsx exportado');
@@ -642,7 +1038,8 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
+                      const { exportToCsv } = await import('./lib/excelIO');
                       exportToCsv(state);
                       setMenuOpen(false);
                       notify('Archivo .csv exportado');
@@ -656,14 +1053,29 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      const seed = getSeedState();
-                      setState(seed);
-                      if (cloudActive && user) {
-                        void saveUserBetsBatch(user.uid, seed.bets);
-                        void saveUserRef(user.uid, seed.ref);
-                      }
                       setMenuOpen(false);
-                      notify('Datos de ejemplo restaurados (45 apuestas)');
+                      setConfirmDialog({
+                        title: '¿Restaurar datos de ejemplo?',
+                        message:
+                          'Se cargarán las 45 apuestas de muestra y sus casas de referencia. Si estás en modo nube, esto sobreescribirá tu configuración de referencia.',
+                        confirmLabel: 'Restaurar ejemplo',
+                        tone: 'primary',
+                        onConfirm: () => {
+                          const seed = getSeedState();
+                          setState(seed);
+                          if (cloudActive && user) {
+                            runCloudSync(
+                              Promise.all([
+                                saveUserBetsBatch(user.uid, seed.bets),
+                                saveUserRef(user.uid, seed.ref),
+                              ]).then(() => undefined),
+                              'No se pudo restaurar el ejemplo en la nube.',
+                            );
+                          }
+                          setConfirmDialog(null);
+                          notify('Datos de ejemplo restaurados (45 apuestas)');
+                        },
+                      });
                     }}
                     className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-ink-2 hover:bg-paper-2 cursor-pointer whitespace-nowrap"
                   >
@@ -673,13 +1085,30 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      const toDelete = state.bets.map((b) => b.id);
-                      setState((prev) => clearBetsOnly(prev));
-                      if (cloudActive && user) {
-                        for (const id of toDelete) void deleteUserBet(user.uid, id);
-                      }
                       setMenuOpen(false);
-                      notify('Bet Log vaciado (catálogos REF intactos)');
+                      setConfirmDialog({
+                        title: `¿Vaciar apuestas de "${activeBankroll.name}"?`,
+                        message:
+                          `Se eliminarán ${bankrollBets.length} apuesta(s) de este bankroll. Tus casas de apuestas y tags permanecerán intactos.`,
+                        confirmLabel: 'Vaciar apuestas',
+                        tone: 'danger',
+                        onConfirm: () => {
+                          const targetId = activeBankroll.id;
+                          const toDelete = bankrollBets.map((b) => b.id);
+                          setState((prev) => ({
+                            ...prev,
+                            bets: prev.bets.filter((b) => (b.bankrollId ?? 'default') !== targetId),
+                          }));
+                          if (cloudActive && user && toDelete.length > 0) {
+                            runCloudSync(
+                              deleteUserBetsBatch(user.uid, toDelete),
+                              'No se pudieron eliminar todas las apuestas en la nube.',
+                            );
+                          }
+                          setConfirmDialog(null);
+                          notify('Bet Log vaciado (catálogos intactos)');
+                        },
+                      });
                     }}
                     className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-error hover:bg-error-soft cursor-pointer whitespace-nowrap"
                   >
@@ -788,7 +1217,7 @@ export default function App() {
                       <span>Configurar casas / Bankroll</span>
                     </button>
 
-                    {userPlan !== 'pro' && (
+                    {userPlan !== 'pro' ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -800,6 +1229,21 @@ export default function App() {
                         <Crown className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>Actualizar a VaultKeeper PRO</span>
                       </button>
+                    ) : (
+                      cloudActive && (
+                        <button
+                          type="button"
+                          disabled={portalLoading}
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            void handleOpenCustomerPortal();
+                          }}
+                          className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-ink hover:bg-paper-2 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                        >
+                          <CreditCard className="w-4 h-4 text-accent-hi shrink-0" aria-hidden="true" />
+                          <span>{portalLoading ? 'Abriendo portal...' : 'Gestionar suscripción'}</span>
+                        </button>
+                      )
                     )}
 
                     {isFirebaseConfigured && demoMode && (
@@ -823,6 +1267,7 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setAccountMenuOpen(false);
+                            setState(getSeedState());
                             void signOut(auth!);
                           }}
                           className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-error hover:bg-error-soft cursor-pointer whitespace-nowrap"
@@ -839,16 +1284,20 @@ export default function App() {
           </div>
         </div>
 
-        {/* Tablet / Mobile scrollable pill strip for all 8 tabs */}
+        {/* Tablet secondary pill strip (avoids duplicating bottom bar tabs on phones) */}
         <div className="xl:hidden border-t border-rule px-4 py-2 flex items-center gap-1.5 overflow-x-auto bg-paper-2/60">
           {TABS.map((t) => {
             const active = activeTab === t.id;
+            const inMobileBottomBar =
+              t.id === 'summary' || t.id === 'betlog' || t.id === 'bankroll' || t.id === 'ref';
             return (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setActiveTab(t.id)}
                 className={`px-3 py-1.5 rounded-pill text-xs font-semibold shrink-0 whitespace-nowrap transition-colors ${
+                  inMobileBottomBar ? 'hidden lg:inline-flex' : 'inline-flex'
+                } ${
                   active
                     ? 'bg-accent text-white'
                     : 'bg-card text-muted border border-rule'
@@ -861,61 +1310,156 @@ export default function App() {
         </div>
       </header>
 
+      {cloudActive && user && pendingLocalImport && (
+        <div className="relative z-10 max-w-[1380px] w-full mx-auto px-4 sm:px-6 pt-4">
+          <div className="bj-card p-4 border-accent/35 bg-accent-soft/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs space-y-0.5">
+              <div className="font-display font-bold text-ink">
+                Detectamos {pendingLocalImport.bets.length} apuesta(s) guardadas en modo local
+              </div>
+              <div className="text-muted">
+                ¿Quieres migrarlas a tu cuenta privada en la nube o empezar desde cero?
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const imported = pendingLocalImport;
+                  setPendingLocalImport(null);
+                  setState(imported);
+                  setShowOnboarding(false);
+                  runCloudSync(
+                    Promise.all([
+                      saveUserBetsBatch(user.uid, imported.bets),
+                      saveUserRef(user.uid, { ...imported.ref, onboarded: true }),
+                    ]).then(() => undefined),
+                    'No se pudieron migrar tus apuestas locales a la nube.',
+                  );
+                  notify(`Migradas ${imported.bets.length} apuestas a tu cuenta`);
+                }}
+                className="bj-btn-primary text-xs min-h-[34px]"
+              >
+                Importar a mi cuenta
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingLocalImport(null)}
+                className="bj-btn-secondary text-xs min-h-[34px]"
+              >
+                Empezar desde cero
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Invisible backdrop to close open header dropdowns on outside click */}
+      {(bankrollMenuOpen || menuOpen || accountMenuOpen) && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-20"
+          onClick={() => {
+            setBankrollMenuOpen(false);
+            setMenuOpen(false);
+            setAccountMenuOpen(false);
+          }}
+        />
+      )}
+
       {/* Main Content */}
       <main
         key={activeTab}
         className="relative z-10 flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6 nb-animate-in"
       >
-        {activeTab === 'summary' && (
-          <SummaryView
-            bets={computedBets}
-            refData={state.ref}
-            transactions={bankrollTransactions}
-            onOpenScan={() => openNewBet('scan')}
-          />
-        )}
-        {activeTab === 'betlog' && (
-          <BetLogView
-            bets={computedBets}
-            refData={state.ref}
-            onAdd={() => openNewBet('manual')}
-            onEdit={(bet) => {
-              setEditingBet(bet);
-              setModalMode('manual');
-              setModalOpen(true);
-            }}
-            onDelete={handleDeleteBet}
-            onQuickResult={handleQuickResult}
-          />
-        )}
-        {activeTab === 'bankroll' && (
-          <BankrollTrendedView
-            bets={computedBets}
-            refData={state.ref}
-            transactions={bankrollTransactions}
-            onAddTransaction={handleAddTransaction}
-            onDeleteTransaction={handleDeleteTransaction}
-          />
-        )}
-        {activeTab === 'league' && <LeagueTrendedView bets={computedBets} refData={state.ref} />}
-        {activeTab === 'teams' && (
-          <ComparisonView mode="team" bets={computedBets} refData={state.ref} />
-        )}
-        {activeTab === 'tags' && (
-          <ComparisonView mode="tag" bets={computedBets} refData={state.ref} />
-        )}
-        {activeTab === 'teamTrends' && (
-          <TeamCompTrendedView bets={computedBets} refData={state.ref} />
-        )}
-        {activeTab === 'ref' && (
-          <RefView
-            refData={state.ref}
-            onChange={handleRefChange}
-            isAdmin={isAdmin}
-            onSaveGlobalCatalog={handleSaveGlobalCatalog}
-          />
-        )}
+        <Suspense
+          fallback={
+            <div className="bj-card p-8 text-center text-xs text-muted">
+              Cargando vista...
+            </div>
+          }
+        >
+          {activeTab === 'summary' && (
+            <SummaryView
+              bets={computedBets}
+              refData={activeRef}
+              transactions={bankrollTransactions}
+              onOpenScan={() => openNewBet('scan')}
+              onAddBet={() => openNewBet('manual')}
+            />
+          )}
+          {activeTab === 'betlog' && (
+            <BetLogView
+              bets={computedBets}
+              refData={activeRef}
+              onAdd={() => openNewBet('manual')}
+              onEdit={(bet) => {
+                setEditingBet(bet);
+                setModalMode('manual');
+                setModalOpen(true);
+              }}
+              onDelete={handleDeleteBet}
+              onQuickResult={handleQuickResult}
+            />
+          )}
+          {activeTab === 'bankroll' && (
+            <BankrollTrendedView
+              bets={computedBets}
+              refData={activeRef}
+              transactions={bankrollTransactions}
+              onAddTransaction={handleAddTransaction}
+              onDeleteTransaction={handleDeleteTransaction}
+            />
+          )}
+          {activeTab === 'league' && <LeagueTrendedView bets={computedBets} refData={activeRef} />}
+          {activeTab === 'teams' && (
+            <ComparisonView mode="team" bets={computedBets} refData={activeRef} />
+          )}
+          {activeTab === 'tags' && (
+            <ComparisonView mode="tag" bets={computedBets} refData={activeRef} />
+          )}
+          {activeTab === 'teamTrends' && (
+            <TeamCompTrendedView bets={computedBets} refData={activeRef} />
+          )}
+          {activeTab === 'ref' && (
+            <RefView
+              refData={activeRef}
+              onChange={handleRefChange}
+              currentBankroll={bankrollSummary.currentTotal}
+              sportsbookBalances={sportsbookBalances}
+              isAdmin={isAdmin}
+              onSaveGlobalCatalog={handleSaveGlobalCatalog}
+            />
+          )}
+        </Suspense>
       </main>
+
+      <footer className="relative z-10 max-w-[1380px] w-full mx-auto px-4 sm:px-6 pb-6 pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-faint">
+        <span>VaultKeeper · Diario privado de apuestas</span>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setInfoTab('privacy')}
+            className="hover:text-ink cursor-pointer"
+          >
+            Privacidad
+          </button>
+          <button
+            type="button"
+            onClick={() => setInfoTab('terms')}
+            className="hover:text-ink cursor-pointer"
+          >
+            Términos
+          </button>
+          <button
+            type="button"
+            onClick={() => setInfoTab('support')}
+            className="hover:text-ink cursor-pointer"
+          >
+            Soporte
+          </button>
+        </div>
+      </footer>
 
       {/* Mobile Floating Bottom Bar */}
       <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0a1628]/92 backdrop-blur-xl border-t border-rule px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around">
@@ -958,35 +1502,41 @@ export default function App() {
       </div>
 
       {modalOpen && (
-        <BetModal
-          refData={state.ref}
-          initialBet={editingBet}
-          initialMode={modalMode}
-          activeBankrollId={activeBankroll.id}
-          currentBankroll={bankrollSummary.currentTotal}
-          sportsbookBalances={sportsbookBalances}
-          winStreak={winStreak}
-          userPlan={userPlan}
-          aiScansUsed={aiScansUsed}
-          onTicketScanned={() =>
-            setLocalScansUsed(incrementLocalMonthlyScanCount(scanUserKey))
-          }
-          onPaywallRequired={(reason, onFallbackLocalOcr) =>
-            setPaywallState({ reason, onFallbackLocalOcr })
-          }
-          onSave={handleSaveBet}
-          onClose={() => {
-            setModalOpen(false);
-            setEditingBet(null);
-          }}
-        />
+        <Suspense fallback={null}>
+          <BetModal
+            refData={activeRef}
+            initialBet={editingBet}
+            initialMode={modalMode}
+            activeBankrollId={activeBankroll.id}
+            currentBankroll={bankrollSummary.currentTotal}
+            sportsbookBalances={sportsbookBalances}
+            winStreak={winStreak}
+            userPlan={userPlan}
+            aiScansUsed={aiScansUsed}
+            onTicketScanned={() =>
+              setLocalScansUsed(incrementLocalMonthlyScanCount(scanUserKey))
+            }
+            onPaywallRequired={(reason, onFallbackLocalOcr) =>
+              setPaywallState({ reason, onFallbackLocalOcr })
+            }
+            onSave={handleSaveBet}
+            onClose={() => {
+              setModalOpen(false);
+              setEditingBet(null);
+            }}
+          />
+        </Suspense>
       )}
 
       {showOnboarding && (
         <OnboardingModal
+          initialBankrollName={activeBankroll.name}
+          initialSportsbooks={activeRef.sportsbooks}
+          initialPrefs={state.ref.bankrollPrefs ?? getBankrollPrefs()}
           onComplete={handleOnboardingComplete}
+          onClose={() => setShowOnboarding(false)}
           onSkipDemo={() => {
-            handleRefChange({ ...state.ref, onboarded: true });
+            handleRefChange({ ...activeRef, onboarded: true });
             setShowOnboarding(false);
           }}
         />
@@ -1003,12 +1553,45 @@ export default function App() {
         />
       )}
 
+      {confirmDialog && (
+        <ConfirmDialog
+          title={confirmDialog.title}
+          message={confirmDialog.message}
+          confirmLabel={confirmDialog.confirmLabel}
+          tone={confirmDialog.tone}
+          onConfirm={confirmDialog.onConfirm}
+          onCancel={() => setConfirmDialog(null)}
+        />
+      )}
+
+      {infoTab && (
+        <InfoModal tab={infoTab} onChangeTab={setInfoTab} onClose={() => setInfoTab(null)} />
+      )}
+
+      {syncStatus === 'saving' && !toast && (
+        <div className="fixed bottom-20 lg:bottom-5 right-5 z-40 bg-paper-2/90 border border-rule text-[11px] text-muted px-3 py-1.5 rounded-pill shadow">
+          Sincronizando...
+        </div>
+      )}
+
       {toast && (
         <div
           role="status"
-          className="fixed bottom-20 lg:bottom-5 right-5 z-50 bg-obsidian text-[#f4fbfa] border border-obsidian-edge text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg"
+          className="fixed bottom-20 lg:bottom-5 right-5 z-50 bg-obsidian text-[#f4fbfa] border border-obsidian-edge text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-3"
         >
-          {toast}
+          <span>{toast.message}</span>
+          {toast.undoLabel && toast.onUndo && (
+            <button
+              type="button"
+              onClick={() => {
+                toast.onUndo?.();
+                setToast(null);
+              }}
+              className="px-2 py-0.5 rounded-lg bg-accent text-white text-[11px] font-bold hover:brightness-110 cursor-pointer"
+            >
+              {toast.undoLabel}
+            </button>
+          )}
         </div>
       )}
     </div>

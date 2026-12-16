@@ -77,7 +77,7 @@ export function TeamCompTrendedView({ bets, refData }: TeamCompTrendedViewProps)
                 setSelectedTeams([]);
               }}
               options={[
-                { value: '*', label: 'Todas (*)' },
+                { value: '*', label: 'Todas' },
                 ...refData.leagues.map((l) => ({ value: l, label: l })),
               ]}
             />
@@ -86,7 +86,7 @@ export function TeamCompTrendedView({ bets, refData }: TeamCompTrendedViewProps)
               value={betType}
               onChange={setBetType}
               options={[
-                { value: '*', label: 'Todos (*)' },
+                { value: '*', label: 'Todos' },
                 ...refData.betTypes.map((bt) => ({ value: bt, label: bt })),
               ]}
             />
@@ -95,7 +95,7 @@ export function TeamCompTrendedView({ bets, refData }: TeamCompTrendedViewProps)
               value={tag}
               onChange={setTag}
               options={[
-                { value: '*', label: 'Todos (*)' },
+                { value: '*', label: 'Todos' },
                 ...refData.tags.map((t) => ({ value: t, label: t })),
               ]}
             />

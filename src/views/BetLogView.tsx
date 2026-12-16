@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { LayoutList, Pencil, Plus, Search, Table as TableIcon, Trash2, X } from 'lucide-react';
 import type { Bet, BetResult, ComputedBet, RefData } from '../types/bet';
 import { formatCurrency, formatOdds, formatPct } from '../lib/betMath';
@@ -43,6 +43,15 @@ export function BetLogView({
   const [resultFilter, setResultFilter] = useState('*');
   const [tagFilter, setTagFilter] = useState('*');
   const [newestFirst, setNewestFirst] = useState(true);
+
+  useEffect(() => {
+    if (!mobileDetailOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setMobileDetailOpen(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileDetailOpen]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -126,6 +135,7 @@ export function BetLogView({
                 onCloseMobile?.();
                 onEdit(selectedBet);
               }}
+              aria-label="Editar apuesta"
               className="p-2 rounded-xl border border-rule bg-paper-2 hover:bg-paper-3 text-ink cursor-pointer"
               title="Editar apuesta"
             >
@@ -137,6 +147,7 @@ export function BetLogView({
                 onCloseMobile?.();
                 onDelete(selectedBet.id);
               }}
+              aria-label="Eliminar apuesta"
               className="p-2 rounded-xl border border-rule bg-paper-2 hover:bg-error-soft text-error cursor-pointer"
               title="Eliminar apuesta"
             >
@@ -415,7 +426,7 @@ export function BetLogView({
                   <div
                     className={`px-4 py-2.5 flex items-center justify-between gap-2 border-b ${
                       group.net >= 0
-                        ? 'bg-accent-soft border-accent/20'
+                        ? 'bg-success-soft border-success/20'
                         : 'bg-error-soft/80 border-error/20'
                     }`}
                   >
@@ -593,6 +604,7 @@ export function BetLogView({
                         <button
                           type="button"
                           onClick={() => onEdit(b)}
+                          aria-label={`Editar apuesta ${b.betId}`}
                           className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-paper-2 cursor-pointer"
                           title="Editar"
                         >
@@ -601,6 +613,7 @@ export function BetLogView({
                         <button
                           type="button"
                           onClick={() => onDelete(b.id)}
+                          aria-label={`Eliminar apuesta ${b.betId}`}
                           className="p-1.5 rounded-lg text-muted hover:text-error hover:bg-error-soft cursor-pointer"
                           title="Eliminar"
                         >

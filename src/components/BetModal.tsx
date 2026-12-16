@@ -17,7 +17,6 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { recognize } from 'tesseract.js';
 import type { Bet, BetLeg, BetResult, RefData } from '../types/bet';
 import {
   calcCLV,
@@ -215,6 +214,15 @@ export function BetModal({
   const scanUrlRef = useRef<string | null>(null);
   const runOcrRef = useRef<((file: File) => Promise<void>) | null>(null);
 
+  // Close modal on Escape
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   // Revoke object URL on unmount
   useEffect(() => {
     return () => {
@@ -318,10 +326,23 @@ export function BetModal({
   }
 
   async function runOcr(file: File, overrideKey?: string, forceLocal = false) {
-    // Enforce 5-scan/month limit for non-PRO users across all scan engines (Gemini & local OCR)
-    if (!canScanTicket(userPlan, aiScansUsed)) {
+    // Validate file type and size (max 10 MB) before reading into memory
+    const MAX_SCAN_IMAGE_BYTES = 10 * 1024 * 1024;
+    if (file.type && !file.type.startsWith('image/')) {
+      setScanError('Solo se admiten archivos de imagen (PNG, JPG, WebP).');
+      return;
+    }
+    if (file.size > MAX_SCAN_IMAGE_BYTES) {
+      setScanError('La imagen excede el tamaño máximo permitido (10 MB).');
+      return;
+    }
+
+    // Enforce monthly scan limit for non-PRO users when using AI Vision (never block forced local Tesseract fallback)
+    if (!forceLocal && !canScanTicket(userPlan, aiScansUsed)) {
       setScanning(false);
-      onPaywallRequired?.('ai_scans');
+      onPaywallRequired?.('ai_scans', () => {
+        void runOcr(file, undefined, true);
+      });
       return;
     }
 
@@ -360,7 +381,9 @@ export function BetModal({
         if (seq !== scanSeqRef.current) return;
         if (err instanceof PaywallRequiredError) {
           setScanning(false);
-          onPaywallRequired?.('ai_scans');
+          onPaywallRequired?.('ai_scans', () => {
+            void runOcr(file, undefined, true);
+          });
           return;
         }
         const msg = err instanceof Error ? err.message : 'Error en servidor IA';
@@ -393,6 +416,7 @@ export function BetModal({
 
     setScanEngine('tesseract');
     try {
+      const { recognize } = await import('tesseract.js');
       const timeoutPromise = new Promise<never>((_, reject) =>
         window.setTimeout(() => reject(new Error('Tiempo de espera agotado en OCR local')), 35000),
       );

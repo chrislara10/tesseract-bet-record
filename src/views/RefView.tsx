@@ -5,10 +5,13 @@ import { formatCurrency } from '../lib/betMath';
 import { MEXICO_SPORTSBOOKS } from '../lib/ocrParser';
 import {
   getBankrollPrefs,
+  getCurrency,
   getPreferredSportsbook,
   saveBankrollPrefs,
+  setCurrency,
   setPreferredSportsbook,
   type BankrollPrefs,
+  type CurrencyCode,
 } from '../lib/storage';
 import { UNIT_PCT_GUIDES } from '../components/OnboardingModal';
 import { Panel } from '../components/ui';
@@ -16,6 +19,8 @@ import { Panel } from '../components/ui';
 interface RefViewProps {
   refData: RefData;
   onChange: (next: RefData) => void;
+  currentBankroll?: number;
+  sportsbookBalances?: Record<string, number>;
   isAdmin?: boolean;
   onSaveGlobalCatalog?: (
     leagues: string[],
@@ -26,6 +31,8 @@ interface RefViewProps {
 export function RefView({
   refData,
   onChange,
+  currentBankroll,
+  sportsbookBalances,
   isAdmin = false,
   onSaveGlobalCatalog,
 }: RefViewProps) {
@@ -41,6 +48,12 @@ export function RefView({
   const [bankrollPrefs, setBankrollPrefs] = useState<BankrollPrefs>(
     () => refData.bankrollPrefs ?? getBankrollPrefs(),
   );
+  const [currency, setCurrencyState] = useState<CurrencyCode>(() => getCurrency());
+
+  function updateCurrency(next: CurrencyCode) {
+    setCurrency(next);
+    setCurrencyState(next);
+  }
 
   function updatePrefs(patch: Partial<BankrollPrefs>) {
     setBankrollPrefs((prev) => {
@@ -149,10 +162,12 @@ export function RefView({
   const primaryBookObj =
     refData.sportsbooks.find((s) => s.name.toLowerCase() === preferredBook.toLowerCase()) ??
     refData.sportsbooks[0];
+  const liveTotal = typeof currentBankroll === 'number' ? currentBankroll : totalStarting;
+  const liveBookBalance = primaryBookObj
+    ? (sportsbookBalances?.[primaryBookObj.name] ?? primaryBookObj.startingBalance)
+    : 0;
   const unitBaseAmount =
-    bankrollPrefs.basis === 'sportsbook'
-      ? (primaryBookObj?.startingBalance ?? 0)
-      : totalStarting;
+    bankrollPrefs.basis === 'sportsbook' ? liveBookBalance : liveTotal;
   const unitGuide = UNIT_PCT_GUIDES[bankrollPrefs.unitPct];
   const teamsInLeague = refData.teamsByLeague[selectedLeague] ?? [];
   const totalTeams = Object.values(refData.teamsByLeague).reduce((s, arr) => s + arr.length, 0);
@@ -275,6 +290,11 @@ export function RefView({
                           <button
                             type="button"
                             onClick={() => markPrimaryBook(sb.name)}
+                            aria-label={
+                              isPrimary
+                                ? `${sb.name} es tu casa principal`
+                                : `Marcar ${sb.name} como casa principal`
+                            }
                             title={isPrimary ? 'Casa principal' : 'Marcar como casa principal'}
                             className={`p-1 rounded-lg transition-colors cursor-pointer ${
                               isPrimary
@@ -443,18 +463,47 @@ export function RefView({
               <p className="text-[11px] text-muted leading-relaxed">
                 {bankrollPrefs.basis === 'total' ? (
                   <>
-                    <strong className="text-ink">Sobre Bankroll total:</strong> usa la suma de todas tus casas ({formatCurrency(totalStarting)}). Ideal si manejas todo tu dinero como un solo fondo.
+                    <strong className="text-ink">Sobre Bankroll total:</strong> usa tu capital actual total ({formatCurrency(liveTotal)}). Ideal si manejas todo tu dinero como un solo fondo.
                   </>
                 ) : (
                   <>
-                    <strong className="text-ink">Sobre Saldo de casa:</strong> calcula la unidad solo sobre el saldo de la casa elegida (ej. {primaryBookObj?.name ?? 'tu casa'}: {formatCurrency(primaryBookObj?.startingBalance ?? 0)}). Ideal si separas presupuestos por casa.
+                    <strong className="text-ink">Sobre Saldo de casa:</strong> calcula la unidad solo sobre el saldo actual de la casa elegida (ej. {primaryBookObj?.name ?? 'tu casa'}: {formatCurrency(liveBookBalance)}). Ideal si separas presupuestos por casa.
                   </>
                 )}
               </p>
+
+              <div className="pt-3 border-t border-rule flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-ink">Moneda de visualización</div>
+                  <div className="text-[11px] text-muted">Símbolo usado en tarjetas, tablas y gráficas</div>
+                </div>
+                <div className="inline-flex bg-paper-2 p-1 rounded-pill border border-rule">
+                  {(
+                    [
+                      { code: 'MXN', label: 'MXN ($)' },
+                      { code: 'USD', label: 'USD ($)' },
+                      { code: 'EUR', label: 'EUR (€)' },
+                    ] as const
+                  ).map((c) => (
+                    <button
+                      key={c.code}
+                      type="button"
+                      onClick={() => updateCurrency(c.code)}
+                      className={`px-2.5 py-1 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                        currency === c.code
+                          ? 'bg-accent text-white shadow-sm'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </Panel>
 
-          <Panel title="Tags (estrategias o tipsters)" subtitle="Usados en Bet Log y Tag_Comp">
+          <Panel title="Tags (estrategias o tipsters)" subtitle="Usados en Bet Log y Tags">
             <div className="p-5 space-y-4">
               <form onSubmit={addTag} className="flex gap-2">
                 <input

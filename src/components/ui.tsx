@@ -165,6 +165,60 @@ export const TOOLTIP_STYLE = {
   boxShadow: '0 12px 32px rgba(0, 0, 0, 0.5)',
 };
 
+export function ConfirmDialog({
+  title,
+  message,
+  confirmLabel = 'Confirmar',
+  cancelLabel = 'Cancelar',
+  tone = 'danger',
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  tone?: 'danger' | 'primary';
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bj-backdrop p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={onCancel}
+    >
+      <div
+        className="bj-card-solid w-full max-w-md p-6 space-y-4 nb-animate-in"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="space-y-1.5">
+          <h3 className="font-display text-lg font-bold text-ink">{title}</h3>
+          <p className="text-xs text-muted leading-relaxed">{message}</p>
+        </div>
+        <div className="flex items-center justify-end gap-2.5 pt-2">
+          <button type="button" onClick={onCancel} className="bj-btn-secondary text-xs">
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className={
+              tone === 'danger'
+                ? 'inline-flex items-center justify-center min-h-[40px] px-4 rounded-xl bg-error text-white text-xs font-semibold hover:brightness-110 transition-all cursor-pointer'
+                : 'bj-btn-primary text-xs'
+            }
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const CHART_COLORS = [
   '#0066ff',
   '#6554c0',

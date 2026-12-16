@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Crown, Lock, Sparkles, X } from 'lucide-react';
 import {
   FREE_MAX_AI_SCANS_PER_MONTH,
@@ -28,6 +28,14 @@ export function PaywallModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const functionsUrl = (import.meta.env.VITE_FUNCTIONS_URL as string | undefined)?.trim();
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   async function handleCheckout() {
     if (!functionsUrl || !auth?.currentUser) {

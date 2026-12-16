@@ -19,6 +19,7 @@ export interface BankrollProfile {
   id: string;
   name: string;
   createdAt: string;
+  sportsbooks?: SportsbookRef[];
 }
 
 export interface BetLeg {

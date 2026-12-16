@@ -11,9 +11,9 @@ rules_version = '2';
 // Document ID: {userId} (matches Firebase Auth UID)
 // Fields:
 //   - displayName: string | null (optional, <= 80 chars) - User display name
-//   - email: string | null (optional, <= 160 chars, valid email if non-empty) - User email (PII)
+//   - email: string | null (optional, <= 160 chars; if non-empty must be valid email matching request.auth.token.email) - User email (PII)
 //   - createdAt: timestamp (required on create == request.time, immutable after creation) - Profile creation time
-//   - updatedAt: timestamp (optional) - Last profile update time
+//   - updatedAt: timestamp (required on create and update == request.time) - Last profile update time
 //   - plan: string (backend/Admin SDK only, e.g. 'free' | 'pro') - Subscription tier
 //   - stripeCustomerId: string (backend/Admin SDK only) - Stripe customer identifier (PII)
 //   - subscriptionStatus: string (backend/Admin SDK only) - Stripe subscription status
@@ -29,7 +29,7 @@ rules_version = '2';
 //   - odds: number (!= 0, -1000000..1000000) - American odds
 //   - result: string (enum: 'Win' | 'Loss' | 'Push' | 'Pending') - Bet outcome
 // Optional Fields:
-//   - id: string | null (<= 128 chars, immutable if set) - Client-side bet ID
+//   - id: string | null (<= 128 chars, immutable once set to a non-null value) - Client-side bet ID
 //   - bankrollId: string | null (<= 60 chars) - Multi-bankroll profile identifier
 //   - team: string | null (<= 100 chars) - Team or selection name
 //   - gameState: string | null (<= 40 chars) - e.g. Pregame | Live
@@ -48,7 +48,7 @@ rules_version = '2';
 //   - tag: string | null (<= 60 chars) - Custom user tag
 //   - description: string | null (<= 2000 chars) - Notes / bet slip description
 //   - legs: list | null (<= 25 items) - Parlay/teaser leg objects
-//   - updatedAt: timestamp | null - Last updated server timestamp
+//   - updatedAt: timestamp | null (if present and non-null, must equal request.time) - Last updated server timestamp
 //
 // Collection: users/{userId}/config
 // Document ID: 'ref' (singleton reference config document per user)
@@ -66,7 +66,7 @@ rules_version = '2';
 //   - bankrollPrefs: map | null - Synced staking prefs ({ unitPct: number (0..25], basis: 'total'|'sportsbook', defaultStrategy: 'flat'|'kelly' })
 //   - bankrolls: list | null (<= 1 item for standard free tier, <= 2 items for Founding Beta free tier with createdAt < 2027-01-01 UTC, <= 50 items for pro tier) - Multi-bankroll profiles
 //   - transactions: list | null (<= 500 items) - Bankroll cash transactions (deposits, withdrawals, bonuses)
-//   - updatedAt: timestamp | null - Last updated server timestamp
+//   - updatedAt: timestamp | null (if present and non-null, must equal request.time) - Last updated server timestamp
 //
 // Collection: users/{userId}/usage
 // Document ID: {monthId} (e.g. '2026-12')
@@ -79,7 +79,7 @@ rules_version = '2';
 // Fields (optional subset allowed):
 //   - leagues: list | null (<= 100 items) - Global leagues list
 //   - teamsByLeague: map | null (<= 100 entries) - League -> team list lookup
-//   - updatedAt: timestamp | null - Last updated server timestamp
+//   - updatedAt: timestamp | null (if present and non-null, must equal request.time) - Last updated server timestamp
 //   - updatedBy: string | null (<= 160 chars) - Admin identifier who last updated the catalog
 //
 // ===============================================================
@@ -147,6 +147,12 @@ service cloud.firestore {
         data[field] is timestamp;
     }
 
+    function isOptionalServerTimestamp(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is timestamp && data[field] == request.time);
+    }
+
     function isOptionalBool(data, field) {
       return !(field in data) ||
         data[field] == null ||
@@ -190,11 +196,20 @@ service cloud.firestore {
           (
             data.email is string &&
             data.email.size() <= 160 &&
-            (data.email.size() == 0 || isValidEmail(data.email))
+            (
+              data.email.size() == 0 ||
+              (
+                isValidEmail(data.email) &&
+                'email' in request.auth.token &&
+                data.email == request.auth.token.email
+              )
+            )
           )
         ) &&
         isOptionalTimestamp(data, 'createdAt') &&
-        isOptionalTimestamp(data, 'updatedAt');
+        'updatedAt' in data &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
     }
 
     // Validates full bet schema on users/{userId}/bets/{betId}.
@@ -273,7 +288,7 @@ service cloud.firestore {
         isOptionalString(data, 'tag', 60) &&
         isOptionalString(data, 'description', 2000) &&
         isOptionalList(data, 'legs', 25) &&
-        isOptionalTimestamp(data, 'updatedAt');
+        isOptionalServerTimestamp(data, 'updatedAt');
     }
 
     // Validates optional synced bankrollPrefs map on users/{userId}/config/ref.
@@ -342,7 +357,7 @@ service cloud.firestore {
         isValidBankrollPrefs(data) &&
         isValidBankrolls(userId, data) &&
         isOptionalList(data, 'transactions', 500) &&
-        isOptionalTimestamp(data, 'updatedAt');
+        isOptionalServerTimestamp(data, 'updatedAt');
     }
 
     // Validates global sports catalog document at catalog/sports.
@@ -355,7 +370,7 @@ service cloud.firestore {
         ]) &&
         isOptionalList(data, 'leagues', 100) &&
         isOptionalMap(data, 'teamsByLeague', 100) &&
-        isOptionalTimestamp(data, 'updatedAt') &&
+        isOptionalServerTimestamp(data, 'updatedAt') &&
         isOptionalString(data, 'updatedBy', 160);
     }
 
@@ -420,8 +435,8 @@ service cloud.firestore {
           isValidBet(request.resource.data) &&
           (
             !('id' in resource.data) ||
-            !('id' in request.resource.data) ||
-            request.resource.data.id == resource.data.id
+            resource.data.id == null ||
+            ('id' in request.resource.data && request.resource.data.id == resource.data.id)
           );
 
         allow delete: if isOwner(userId);
@@ -462,7 +477,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Default deny all other paths
+    // Default deny all other paths (including backend-only collections such as stripe_events/{eventId})
     match /{document=**} {
       allow read, write: if false;
     }

@@ -6,6 +6,35 @@ export type { BankrollPrefs };
 const STORAGE_KEY = 'sportsbookscout_bet_tracker_v1';
 const PREFERRED_BOOK_KEY = 'bettracker.preferred_sportsbook';
 const BANKROLL_PREFS_KEY = 'bettracker.bankroll_prefs';
+const CURRENCY_KEY = 'bettracker.currency';
+
+export type CurrencyCode = 'MXN' | 'USD' | 'EUR';
+
+export function getCurrency(): CurrencyCode {
+  try {
+    const raw = localStorage.getItem(CURRENCY_KEY);
+    if (raw === 'USD' || raw === 'EUR' || raw === 'MXN') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'MXN';
+}
+
+export function setCurrency(code: CurrencyCode): void {
+  try {
+    localStorage.setItem(CURRENCY_KEY, code);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function hasCustomLocalState(): boolean {
+  try {
+    return Boolean(localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return false;
+  }
+}
 
 const DEFAULT_BANKROLL_PREFS: BankrollPrefs = {
   unitPct: 1,

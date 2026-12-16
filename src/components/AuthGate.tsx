@@ -9,9 +9,39 @@ import {
 import { Lock, LogIn, Mail, ShieldCheck, Sparkles, UserPlus } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
 import { FREE_MAX_AI_SCANS_PER_MONTH, isEarlyAdopterTimestamp } from '../lib/cloudStore';
+import { InfoModal, type InfoModalTab } from './InfoModal';
 
 interface AuthGateProps {
   onContinueDemo: () => void;
+}
+
+function mapAuthError(err: unknown, mode: 'login' | 'register' | 'reset'): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code)
+      : '';
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'Ingresa un correo electrónico válido.';
+    case 'auth/weak-password':
+      return 'La contraseña es demasiado débil. Usa al menos 8 caracteres.';
+    case 'auth/email-already-in-use':
+      return 'No se pudo completar el registro. Si ya tienes cuenta, intenta iniciar sesión.';
+    case 'auth/too-many-requests':
+      return 'Demasiados intentos. Espera unos minutos antes de volver a intentarlo.';
+    case 'auth/network-request-failed':
+      return 'Error de conexión. Verifica tu internet e intenta de nuevo.';
+    case 'auth/popup-closed-by-user':
+      return 'Se cerró la ventana de inicio de sesión antes de terminar.';
+    case 'auth/invalid-credential':
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+      return 'Correo o contraseña incorrectos.';
+    default:
+      if (mode === 'register') return 'No se pudo crear la cuenta. Revisa tus datos e intenta de nuevo.';
+      if (mode === 'reset') return 'No se pudo procesar la recuperación. Intenta de nuevo en unos momentos.';
+      return 'No se pudo iniciar sesión. Revisa tus credenciales e intenta de nuevo.';
+  }
 }
 
 export function AuthGate({ onContinueDemo }: AuthGateProps) {
@@ -22,6 +52,7 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [infoTab, setInfoTab] = useState<InfoModalTab | null>(null);
 
   async function handleResetPassword() {
     if (!auth) return;
@@ -35,13 +66,9 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
     setLoading(true);
     try {
       await sendPasswordResetEmail(auth, cleanEmail);
-      setNotice(`Te enviamos un enlace para restablecer tu contraseña a ${cleanEmail}.`);
+      setNotice('Si existe una cuenta asociada a ese correo, recibirás un enlace para restablecer tu contraseña.');
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo enviar el correo de recuperación. Verifica tu dirección.',
-      );
+      setError(mapAuthError(err, 'reset'));
     } finally {
       setLoading(false);
     }
@@ -54,11 +81,7 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo iniciar sesión con Google. Verifica que el dominio esté autorizado en Firebase.',
-      );
+      setError(mapAuthError(err, 'login'));
     } finally {
       setLoading(false);
     }
@@ -71,6 +94,11 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
     setLoading(true);
     try {
       if (mode === 'register') {
+        if (password.length < 8) {
+          setError('La contraseña debe tener al menos 8 caracteres.');
+          setLoading(false);
+          return;
+        }
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         if (displayName.trim()) {
           await updateProfile(cred.user, { displayName: displayName.trim() });
@@ -79,11 +107,7 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
         await signInWithEmailAndPassword(auth, email.trim(), password);
       }
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Revisa tu correo y contraseña (mínimo 6 caracteres).',
-      );
+      setError(mapAuthError(err, mode));
     } finally {
       setLoading(false);
     }
@@ -148,8 +172,11 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
 
           {mode === 'register' && (
             <div>
-              <label className="block text-xs font-semibold text-muted mb-1">Apodo</label>
+              <label htmlFor="auth-display-name" className="block text-xs font-semibold text-muted mb-1">
+                Apodo
+              </label>
               <input
+                id="auth-display-name"
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
@@ -161,18 +188,22 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-muted mb-1">Correo electrónico</label>
+            <label htmlFor="auth-email" className="block text-xs font-semibold text-muted mb-1">
+              Correo electrónico
+            </label>
             <div className="relative">
               <Mail
                 className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
               />
               <input
+                id="auth-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="tu@correo.com"
                 className="bj-input w-full pl-10"
+                autoComplete="email"
                 required
               />
             </div>
@@ -180,7 +211,9 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs font-semibold text-muted">Contraseña</label>
+              <label htmlFor="auth-password" className="block text-xs font-semibold text-muted">
+                Contraseña
+              </label>
               {mode === 'login' && (
                 <button
                   type="button"
@@ -198,12 +231,14 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
                 aria-hidden="true"
               />
               <input
+                id="auth-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Mínimo 6 caracteres"
+                placeholder={mode === 'register' ? 'Mínimo 8 caracteres' : 'Tu contraseña'}
                 className="bj-input w-full pl-10"
-                minLength={6}
+                minLength={mode === 'register' ? 8 : 6}
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                 required
               />
             </div>
@@ -244,8 +279,36 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
           >
             Entrar en modo demo local (sin nube)
           </button>
+          <div className="flex items-center gap-3 pt-1 text-[11px] text-faint">
+            <button
+              type="button"
+              onClick={() => setInfoTab('privacy')}
+              className="hover:text-ink cursor-pointer"
+            >
+              Privacidad
+            </button>
+            <span>·</span>
+            <button
+              type="button"
+              onClick={() => setInfoTab('terms')}
+              className="hover:text-ink cursor-pointer"
+            >
+              Términos
+            </button>
+            <span>·</span>
+            <button
+              type="button"
+              onClick={() => setInfoTab('support')}
+              className="hover:text-ink cursor-pointer"
+            >
+              Soporte
+            </button>
+          </div>
         </div>
       </div>
+      {infoTab && (
+        <InfoModal tab={infoTab} onChangeTab={setInfoTab} onClose={() => setInfoTab(null)} />
+      )}
     </div>
   );
 }

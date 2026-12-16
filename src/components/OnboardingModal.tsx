@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowRight, Check, Info, ShieldCheck, Sparkles, Star, Wallet } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowRight, Check, Info, ShieldCheck, Sparkles, Star, Wallet, X } from 'lucide-react';
 import type { BankrollPrefs, SportsbookRef } from '../types/bet';
 import { MEXICO_SPORTSBOOKS } from '../lib/ocrParser';
 import { formatCurrency } from '../lib/betMath';
@@ -24,22 +24,53 @@ export const UNIT_PCT_GUIDES: Record<number, { label: string; desc: string }> = 
 };
 
 interface OnboardingModalProps {
+  initialBankrollName?: string;
+  initialSportsbooks?: SportsbookRef[];
+  initialPrefs?: BankrollPrefs;
   onComplete: (payload: {
     bankrollName: string;
     sportsbooks: SportsbookRef[];
     prefs: BankrollPrefs;
   }) => void;
   onSkipDemo?: () => void;
+  onClose?: () => void;
 }
 
-export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps) {
+export function OnboardingModal({
+  initialBankrollName,
+  initialSportsbooks,
+  initialPrefs,
+  onComplete,
+  onSkipDemo,
+  onClose,
+}: OnboardingModalProps) {
   const [step, setStep] = useState<1 | 2>(1);
-  const [bankrollName, setBankrollName] = useState('Principal');
-  const [selectedBooks, setSelectedBooks] = useState<string[]>([]);
+  const [bankrollName, setBankrollName] = useState(initialBankrollName || 'Principal');
+  const [selectedBooks, setSelectedBooks] = useState<string[]>(() =>
+    initialSportsbooks && initialSportsbooks.length > 0
+      ? initialSportsbooks.map((s) => s.name)
+      : [],
+  );
   const [customBook, setCustomBook] = useState('');
-  const [balances, setBalances] = useState<Record<string, string>>({});
-  const [unitPct, setUnitPct] = useState<number>(1);
-  const [basis, setBasis] = useState<'total' | 'sportsbook'>('total');
+  const [balances, setBalances] = useState<Record<string, string>>(() => {
+    if (!initialSportsbooks || initialSportsbooks.length === 0) return {};
+    return Object.fromEntries(
+      initialSportsbooks.map((s) => [s.name, String(s.startingBalance ?? 0)]),
+    );
+  });
+  const [unitPct, setUnitPct] = useState<number>(initialPrefs?.unitPct ?? 1);
+  const [basis, setBasis] = useState<'total' | 'sportsbook'>(initialPrefs?.basis ?? 'total');
+
+  const dismissHandler = onClose ?? onSkipDemo;
+
+  useEffect(() => {
+    if (!dismissHandler) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') dismissHandler?.();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [dismissHandler]);
 
   function toggleBook(name: string) {
     setSelectedBooks((prev) => {
@@ -111,9 +142,21 @@ export function OnboardingModal({ onComplete, onSkipDemo }: OnboardingModalProps
               <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Paso {step} de 2 · Configuración inicial</span>
             </span>
-            <div className="flex items-center gap-1.5">
-              <span className={`w-6 h-1.5 rounded-full ${step >= 1 ? 'bg-accent' : 'bg-paper-3'}`} />
-              <span className={`w-6 h-1.5 rounded-full ${step >= 2 ? 'bg-accent' : 'bg-paper-3'}`} />
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className={`w-6 h-1.5 rounded-full ${step >= 1 ? 'bg-accent' : 'bg-paper-3'}`} />
+                <span className={`w-6 h-1.5 rounded-full ${step >= 2 ? 'bg-accent' : 'bg-paper-3'}`} />
+              </div>
+              {dismissHandler && (
+                <button
+                  type="button"
+                  onClick={dismissHandler}
+                  aria-label="Cerrar asistente"
+                  className="p-1 rounded-lg text-muted hover:text-ink hover:bg-paper-2 cursor-pointer"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
           <h2 className="font-display text-xl font-bold text-ink">

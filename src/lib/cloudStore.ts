@@ -216,6 +216,19 @@ export async function deleteUserBet(uid: string, betId: string): Promise<void> {
   await deleteDoc(betRef);
 }
 
+export async function deleteUserBetsBatch(uid: string, betIds: string[]): Promise<void> {
+  if (!db || betIds.length === 0) return;
+  for (let i = 0; i < betIds.length; i += 400) {
+    const chunk = betIds.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const betId of chunk) {
+      const betRef = doc(db, 'users', uid, 'bets', betId);
+      batch.delete(betRef);
+    }
+    await batch.commit();
+  }
+}
+
 export async function saveUserBetsBatch(uid: string, bets: Bet[]): Promise<void> {
   if (!db) return;
   // Firestore writeBatch limit is 500 ops; chunk safely at 400

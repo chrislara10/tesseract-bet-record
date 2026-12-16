@@ -34,9 +34,9 @@ export function ComparisonView({ mode, bets, refData }: ComparisonViewProps) {
   );
   const totalBets = rows.reduce((s, r) => s + r.overall.bets, 0);
 
-  const entityLabel = mode === 'team' ? 'Team' : 'Tag';
+  const entityLabel = mode === 'team' ? 'Equipo' : 'Tag';
   const title =
-    mode === 'team' ? 'Comparativa de equipos (Team_Comp)' : 'Comparativa de tags (Tag_Comp)';
+    mode === 'team' ? 'Comparativa por equipo' : 'Comparativa por tag';
 
   return (
     <div className="space-y-5">
@@ -95,7 +95,7 @@ export function ComparisonView({ mode, bets, refData }: ComparisonViewProps) {
           value={league}
           onChange={setLeague}
           options={[
-            { value: '*', label: 'Todas (*)' },
+            { value: '*', label: 'Todas' },
             ...refData.leagues.map((l) => ({ value: l, label: l })),
           ]}
         />

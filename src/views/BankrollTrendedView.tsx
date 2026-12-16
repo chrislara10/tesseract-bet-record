@@ -295,6 +295,7 @@ export function BankrollTrendedView({
               <div className="md:col-span-1">
                 <button
                   type="submit"
+                  aria-label="Registrar movimiento"
                   className="bj-btn-primary w-full px-3"
                   title="Registrar movimiento"
                 >
@@ -495,7 +496,7 @@ export function BankrollTrendedView({
       {/* Period Breakdown Table */}
       <Panel
         title="Detalle por periodo"
-        subtitle="Saldo acumulado, cambio en dólares y variación porcentual por intervalo"
+        subtitle="Saldo acumulado, cambio en monto y variación porcentual por intervalo"
       >
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse whitespace-nowrap">
