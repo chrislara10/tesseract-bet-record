@@ -34,6 +34,10 @@ import {
   saveState,
   setPreferredSportsbook,
 } from './lib/storage';
+import {
+  getLocalMonthlyScanCount,
+  incrementLocalMonthlyScanCount,
+} from './lib/scanQuota';
 import { exportToCsv, exportToXlsx, parseWorkbookBuffer } from './lib/excelIO';
 import { auth, isFirebaseConfigured } from './lib/firebase';
 import {
@@ -95,7 +99,8 @@ export default function App() {
   const [demoMode, setDemoMode] = useState(false);
   const [userPlan, setUserPlan] = useState<UserPlan>('free');
   const [userCreatedAtMs, setUserCreatedAtMs] = useState<number | null>(null);
-  const [aiScansUsed, setAiScansUsed] = useState(0);
+  const [cloudAiScansUsed, setCloudAiScansUsed] = useState(0);
+  const [localScansUsed, setLocalScansUsed] = useState(() => getLocalMonthlyScanCount('local'));
 
   const [state, setState] = useState<AppState>(() => loadState());
   const [activeBankrollId, setActiveBankrollId] = useState('default');
@@ -119,6 +124,12 @@ export default function App() {
   const cloudActive = Boolean(isFirebaseConfigured && user && !demoMode);
   const isAdmin = isAdminEmail(user?.email);
   const freeMaxBankrolls = getFreeMaxBankrolls(userCreatedAtMs);
+  const scanUserKey = cloudActive && user ? user.uid : 'local';
+  const aiScansUsed = Math.max(cloudAiScansUsed, localScansUsed);
+
+  useEffect(() => {
+    setLocalScansUsed(getLocalMonthlyScanCount(scanUserKey));
+  }, [scanUserKey]);
 
   const bankrolls: BankrollProfile[] = useMemo(() => {
     if (state.ref.bankrolls && state.ref.bankrolls.length > 0) {
@@ -144,7 +155,7 @@ export default function App() {
       } else {
         setUserPlan('free');
         setUserCreatedAtMs(null);
-        setAiScansUsed(0);
+        setCloudAiScansUsed(0);
         setShowOnboarding(false);
       }
     });
@@ -158,7 +169,7 @@ export default function App() {
       setUserPlan(p.plan);
       if (p.createdAtMs !== undefined) setUserCreatedAtMs(p.createdAtMs);
     });
-    const unsubUsage = subscribeUserUsage(user.uid, (scans) => setAiScansUsed(scans));
+    const unsubUsage = subscribeUserUsage(user.uid, (scans) => setCloudAiScansUsed(scans));
     const unsubBets = subscribeUserBets(
       user.uid,
       (bets) => setState((prev) => ({ ...prev, bets })),
@@ -957,6 +968,9 @@ export default function App() {
           winStreak={winStreak}
           userPlan={userPlan}
           aiScansUsed={aiScansUsed}
+          onTicketScanned={() =>
+            setLocalScansUsed(incrementLocalMonthlyScanCount(scanUserKey))
+          }
           onPaywallRequired={(reason, onFallbackLocalOcr) =>
             setPaywallState({ reason, onFallbackLocalOcr })
           }

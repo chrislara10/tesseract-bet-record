@@ -67,15 +67,15 @@ export function PaywallModal({
     reason === 'bankrolls'
       ? `Alcanzaste el límite de ${maxFreeBankrolls} ${maxFreeBankrolls === 1 ? 'bankroll gratis' : 'bankrolls gratis'}`
       : reason === 'ai_scans'
-        ? `Usaste tus ${FREE_MAX_AI_SCANS_PER_MONTH} escaneos IA gratis de este mes`
+        ? `Usaste tus ${FREE_MAX_AI_SCANS_PER_MONTH} escaneos de tickets gratis de este mes`
         : 'Desbloquea todo el poder de VaultKeeper PRO';
 
   const subtext =
     reason === 'bankrolls'
       ? `Actualmente tienes ${bankrollCount}/${maxFreeBankrolls} ${maxFreeBankrolls === 1 ? 'bankroll activo' : 'bankrolls activos'}. Pasa a PRO para crear bankrolls ilimitados por deporte, reto o estrategia.`
       : reason === 'ai_scans'
-        ? `Llevas ${aiScansUsed}/${FREE_MAX_AI_SCANS_PER_MONTH} boletos escaneados con Gemini 4 este mes. Puedes seguir gratis con registro manual / OCR local o pasar a PRO para escaneos ilimitados.`
-        : 'Lleva tu disciplina y control de apuestas al siguiente nivel con IA ilimitada y múltiples bankrolls.';
+        ? `Llevas ${aiScansUsed}/${FREE_MAX_AI_SCANS_PER_MONTH} tickets escaneados este mes. Puedes seguir gratis registrando apuestas manualmente o pasar a PRO para escaneos ilimitados.`
+        : 'Lleva tu disciplina y control de apuestas al siguiente nivel con escaneo ilimitado y múltiples bankrolls.';
 
   return (
     <div
@@ -117,17 +117,16 @@ export function PaywallModal({
               <span className="col-span-3 text-center text-accent-hi">PRO</span>
             </div>
             {[
-              { label: 'Apuestas, Excel y 8 vistas', free: 'Ilimitado', pro: 'Ilimitado' },
-              { label: 'OCR local (navegador)', free: 'Ilimitado', pro: 'Ilimitado' },
+              { label: 'Apuestas manuales, Excel y 8 vistas', free: 'Ilimitado', pro: 'Ilimitado' },
+              {
+                label: 'Escaneo de tickets (OCR / IA)',
+                free: `${FREE_MAX_AI_SCANS_PER_MONTH} / mes`,
+                pro: 'Ilimitado',
+              },
               {
                 label: 'Bankrolls activos',
                 free: maxFreeBankrolls === 1 ? '1 bankroll' : `Hasta ${maxFreeBankrolls} (Beta)`,
                 pro: 'Ilimitados',
-              },
-              {
-                label: 'Escáner IA (Gemini 4)',
-                free: `${FREE_MAX_AI_SCANS_PER_MONTH} / mes`,
-                pro: 'Ilimitado',
               },
             ].map((row) => (
               <div

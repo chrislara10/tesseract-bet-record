@@ -45,6 +45,7 @@ import {
 } from '../lib/geminiScanner';
 import { auth } from '../lib/firebase';
 import { FREE_MAX_AI_SCANS_PER_MONTH } from '../lib/cloudStore';
+import { canScanTicket, getRemainingFreeScans } from '../lib/scanQuota';
 import {
   getBankrollPrefs,
   getPreferredSportsbook,
@@ -62,6 +63,7 @@ interface BetModalProps {
   winStreak?: number;
   userPlan?: 'free' | 'pro';
   aiScansUsed?: number;
+  onTicketScanned?: () => void;
   onPaywallRequired?: (reason: PaywallReason, onFallbackLocalOcr?: () => void) => void;
   onSave: (bet: Bet) => void;
   onClose: () => void;
@@ -109,6 +111,7 @@ export function BetModal({
   winStreak = 0,
   userPlan = 'free',
   aiScansUsed = 0,
+  onTicketScanned,
   onPaywallRequired,
   onSave,
   onClose,
@@ -315,6 +318,13 @@ export function BetModal({
   }
 
   async function runOcr(file: File, overrideKey?: string, forceLocal = false) {
+    // Enforce 5-scan/month limit for non-PRO users across all scan engines (Gemini & local OCR)
+    if (!canScanTicket(userPlan, aiScansUsed)) {
+      setScanning(false);
+      onPaywallRequired?.('ai_scans');
+      return;
+    }
+
     const seq = ++scanSeqRef.current;
     setError('');
     setScanError('');
@@ -334,12 +344,6 @@ export function BetModal({
     const useCloudProxy = Boolean(isCloudAiProxyConfigured && auth?.currentUser && !forceLocal);
 
     if (useCloudProxy) {
-      if (userPlan !== 'pro' && aiScansUsed >= FREE_MAX_AI_SCANS_PER_MONTH) {
-        if (seq !== scanSeqRef.current) return;
-        setScanning(false);
-        onPaywallRequired?.('ai_scans', () => void runOcr(file, '', true));
-        return;
-      }
       setScanEngine('gemini');
       try {
         setScanProgress(45);
@@ -348,6 +352,7 @@ export function BetModal({
         if (seq !== scanSeqRef.current) return;
         setScanResult(parsed);
         applyParsedToForm(parsed);
+        onTicketScanned?.();
         setScanProgress(100);
         setScanning(false);
         return;
@@ -355,7 +360,7 @@ export function BetModal({
         if (seq !== scanSeqRef.current) return;
         if (err instanceof PaywallRequiredError) {
           setScanning(false);
-          onPaywallRequired?.('ai_scans', () => void runOcr(file, '', true));
+          onPaywallRequired?.('ai_scans');
           return;
         }
         const msg = err instanceof Error ? err.message : 'Error en servidor IA';
@@ -373,6 +378,7 @@ export function BetModal({
         if (seq !== scanSeqRef.current) return;
         setScanResult(parsed);
         applyParsedToForm(parsed);
+        onTicketScanned?.();
         setScanProgress(100);
         setScanning(false);
         return;
@@ -405,6 +411,7 @@ export function BetModal({
       const parsed = parseBetSlipText(res.data.text || '', refData);
       setScanResult(parsed);
       applyParsedToForm(parsed);
+      onTicketScanned?.();
       setScanProgress(100);
     } catch {
       if (seq !== scanSeqRef.current) return;
@@ -1359,12 +1366,24 @@ export function BetModal({
 
                   <button
                     type="button"
-                    onClick={() => imageInputRef.current?.click()}
+                    onClick={() => {
+                      if (!canScanTicket(userPlan, aiScansUsed)) {
+                        onPaywallRequired?.('ai_scans');
+                        return;
+                      }
+                      imageInputRef.current?.click();
+                    }}
                     className="bj-btn-primary"
                   >
                     <Camera className="w-4 h-4" aria-hidden="true" />
                     <span>Elegir captura</span>
                   </button>
+                  {userPlan !== 'pro' && (
+                    <p className="text-[11px] text-muted num">
+                      Escaneos gratis este mes: {aiScansUsed}/{FREE_MAX_AI_SCANS_PER_MONTH} (
+                      {getRemainingFreeScans(userPlan, aiScansUsed)} disponibles)
+                    </p>
+                  )}
                 </div>
 
                 <div className="rounded-2xl bg-paper-2 border border-rule px-4 py-3 space-y-2.5 text-xs">
@@ -1477,7 +1496,13 @@ export function BetModal({
                     </div>
                     <button
                       type="button"
-                      onClick={() => imageInputRef.current?.click()}
+                      onClick={() => {
+                        if (!canScanTicket(userPlan, aiScansUsed)) {
+                          onPaywallRequired?.('ai_scans');
+                          return;
+                        }
+                        imageInputRef.current?.click();
+                      }}
                       className="text-xs font-semibold text-accent hover:text-accent-hi shrink-0 cursor-pointer"
                     >
                       Cambiar imagen
