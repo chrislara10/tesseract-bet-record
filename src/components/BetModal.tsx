@@ -208,6 +208,19 @@ export function BetModal({
   const [showKeyInput, setShowKeyInput] = useState(false);
   const [keyDraft, setKeyDraft] = useState(() => getGeminiApiKey());
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const scanSeqRef = useRef(0);
+  const scanUrlRef = useRef<string | null>(null);
+  const runOcrRef = useRef<((file: File) => Promise<void>) | null>(null);
+
+  // Revoke object URL on unmount
+  useEffect(() => {
+    return () => {
+      if (scanUrlRef.current) {
+        URL.revokeObjectURL(scanUrlRef.current);
+        scanUrlRef.current = null;
+      }
+    };
+  }, []);
 
   const teamsForLeague = useMemo(
     () => refData.teamsByLeague[league] ?? [],
@@ -232,7 +245,7 @@ export function BetModal({
         if (item.type.startsWith('image/')) {
           const file = item.getAsFile();
           if (file) {
-            void runOcr(file);
+            void runOcrRef.current?.(file);
             break;
           }
         }
@@ -240,9 +253,31 @@ export function BetModal({
     }
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [mode, refData]);
+  }, [mode]);
+
+  function resetFormForNewScan() {
+    setError('');
+    setBetDate(new Date().toISOString().slice(0, 10));
+    setSportsbook(preferredBook);
+    setLeague(refData.leagues[0] ?? 'NBA');
+    setBetType(refData.betTypes[0] ?? 'Moneyline');
+    setTeam('');
+    setBetAmount('10');
+    setOdds('-110');
+    setResult('Pending');
+    setBetCategory('Straight');
+    setSpread('');
+    setTotal('');
+    setOverUnder('');
+    setPlayer('');
+    setPropTarget('');
+    setDescription('');
+    setLegs([]);
+    setShowOptional(false);
+  }
 
   function applyParsedToForm(parsed: ParsedBetSlip) {
+    resetFormForNewScan();
     if (parsed.sportsbook) setSportsbook(parsed.sportsbook);
     if (parsed.league) setLeague(parsed.league);
     if (parsed.team) setTeam(parsed.team);
@@ -280,12 +315,19 @@ export function BetModal({
   }
 
   async function runOcr(file: File, overrideKey?: string, forceLocal = false) {
+    const seq = ++scanSeqRef.current;
+    setError('');
     setScanError('');
     setScanResult(null);
     setScanning(true);
     setScanProgress(12);
     setLastFile(file);
+
+    if (scanUrlRef.current) {
+      URL.revokeObjectURL(scanUrlRef.current);
+    }
     const url = URL.createObjectURL(file);
+    scanUrlRef.current = url;
     setScanImageUrl(url);
 
     const activeKey = (overrideKey ?? geminiKey).trim();
@@ -293,6 +335,7 @@ export function BetModal({
 
     if (useCloudProxy) {
       if (userPlan !== 'pro' && aiScansUsed >= FREE_MAX_AI_SCANS_PER_MONTH) {
+        if (seq !== scanSeqRef.current) return;
         setScanning(false);
         onPaywallRequired?.('ai_scans', () => void runOcr(file, '', true));
         return;
@@ -302,12 +345,14 @@ export function BetModal({
         setScanProgress(45);
         const token = await auth!.currentUser!.getIdToken();
         const parsed = await scanBetSlipViaProxy(file, token, refData);
+        if (seq !== scanSeqRef.current) return;
         setScanResult(parsed);
         applyParsedToForm(parsed);
         setScanProgress(100);
         setScanning(false);
         return;
       } catch (err) {
+        if (seq !== scanSeqRef.current) return;
         if (err instanceof PaywallRequiredError) {
           setScanning(false);
           onPaywallRequired?.('ai_scans', () => void runOcr(file, '', true));
@@ -325,12 +370,14 @@ export function BetModal({
       try {
         setScanProgress(45);
         const parsed = await scanBetSlipWithGemini(file, activeKey, refData);
+        if (seq !== scanSeqRef.current) return;
         setScanResult(parsed);
         applyParsedToForm(parsed);
         setScanProgress(100);
         setScanning(false);
         return;
       } catch (err) {
+        if (seq !== scanSeqRef.current) return;
         const msg = err instanceof Error ? err.message : 'Error desconocido con Gemini';
         setScanError(`Error en Gemini 4 Vision: ${msg}`);
         setScanning(false);
@@ -340,25 +387,38 @@ export function BetModal({
 
     setScanEngine('tesseract');
     try {
-      const res = await recognize(file, 'eng+spa', {
-        logger: (m) => {
-          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-            setScanProgress(Math.max(15, Math.round(m.progress * 100)));
-          }
-        },
-      });
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        window.setTimeout(() => reject(new Error('Tiempo de espera agotado en OCR local')), 35000),
+      );
+      const res = await Promise.race([
+        recognize(url, 'eng+spa', {
+          logger: (m) => {
+            if (seq !== scanSeqRef.current) return;
+            if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+              setScanProgress(Math.max(15, Math.round(m.progress * 100)));
+            }
+          },
+        }),
+        timeoutPromise,
+      ]);
+      if (seq !== scanSeqRef.current) return;
       const parsed = parseBetSlipText(res.data.text || '', refData);
       setScanResult(parsed);
       applyParsedToForm(parsed);
       setScanProgress(100);
     } catch {
+      if (seq !== scanSeqRef.current) return;
       setScanError(
-        'No se pudo procesar la imagen. Intenta con una captura más nítida o llena los campos manualmente.',
+        'No se pudo procesar la imagen. Intenta con otra captura o llena los campos manualmente.',
       );
     } finally {
-      setScanning(false);
+      if (seq === scanSeqRef.current) {
+        setScanning(false);
+      }
     }
   }
+
+  runOcrRef.current = runOcr;
 
   function handleSaveGeminiKey() {
     setGeminiApiKey(keyDraft);
@@ -1248,10 +1308,14 @@ export function BetModal({
           ref={imageInputRef}
           type="file"
           accept="image/*"
+          onClick={(e) => {
+            // Reset BEFORE dialog opens so re-selecting even the same file always triggers onChange
+            e.currentTarget.value = '';
+          }}
           onChange={(e) => {
             const file = e.target.files?.[0];
-            if (file) void runOcr(file);
             e.target.value = '';
+            if (file) void runOcr(file);
           }}
           className="hidden"
         />
@@ -1360,8 +1424,16 @@ export function BetModal({
             ) : isSplitScan ? (
               /* BetJournal Split-Screen Review Layout */
               <div className="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-5 items-start">
-                {/* Left pane: Slip preview + status card */}
-                <div className="space-y-3 lg:sticky lg:top-0">
+                {/* Left pane: Slip preview + status card (also supports drag & drop to replace) */}
+                <div
+                  className="space-y-3 lg:sticky lg:top-0"
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const file = e.dataTransfer.files?.[0];
+                    if (file && file.type.startsWith('image/')) void runOcr(file);
+                  }}
+                >
                   <div className="rounded-2xl bg-paper-2 border border-rule p-3">
                     <img
                       src={scanImageUrl ?? ''}
@@ -1403,15 +1475,13 @@ export function BetModal({
                         </div>
                       </div>
                     </div>
-                    {!scanning && (
-                      <button
-                        type="button"
-                        onClick={() => imageInputRef.current?.click()}
-                        className="text-xs font-semibold text-accent hover:text-accent-hi shrink-0 cursor-pointer"
-                      >
-                        Cambiar imagen
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => imageInputRef.current?.click()}
+                      className="text-xs font-semibold text-accent hover:text-accent-hi shrink-0 cursor-pointer"
+                    >
+                      Cambiar imagen
+                    </button>
                   </div>
 
                   {scanError && (

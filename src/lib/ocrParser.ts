@@ -90,22 +90,40 @@ function stripOddsAndIcons(line: string): string {
   return line
     .replace(/(?:[@©0OQ]\s*)?[+-]\d{3,4}(?=\s|$|[,)])/g, '')
     .replace(/\([+-]\d{3,4}\)/g, '')
-    // Strip leading OCR icon noise like "© D ", "O O ", "O © ", "[XX J + ", "1 "
-    .replace(/^(?:[\[\]()|©®•·*×✓✔+]|(?:[O0oDBY1]\b))+\s*/g, '')
-    .replace(/^(?:[\[\]()|©®•·*×✓✔+]|(?:[O0oDBY1]\b))+\s*/g, '')
+    // Strip leading OCR icon noise like "© D ", "O O ", "O © ", "*, ", "*> ", "O +; ", "o © ", "[XX J + ", "1 "
+    .replace(/^(?:[\[\]()|©®•·*×✓✔+>,;]|(?:[O0oDBY1]\b))+\s*/g, '')
+    .replace(/^(?:[\[\]()|©®•·*×✓✔+>,;]|(?:[O0oDBY1]\b))+\s*/g, '')
+    .replace(/^(?:[\[\]()|©®•·*×✓✔+>,;]|(?:[O0oDBY1]\b))+\s*/g, '')
     .replace(/^[^\p{L}\p{N}+-]+/u, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 const NOISE_LINE_RE =
-  /^(?:apuesta\s+combinada|combinada|parlay|same\s+game\s+parlay|sgp|crear\s+apuesta|creador\s+de\s+apuestas|bet\s+builder|[a-z0-9]?\s*selecciones|importe|stake|wager|to\s+win|payout|pago\s+potencial|ganancia|cuota\s+total|total\s+odds|retiro\s+de\s+fondo|cash\s*out|pendiente|ganada|perdida|nula|won|lost|pending|open|\d+\s*-\s*\d+|\d+(?:[.,]\d+)?|[a-z]{1,2})$/i;
+  /^(?:apuesta\s+combinada|combinada|acumulador|parlay|same\s+game\s+parlay|sgp|crear\s+apuesta|creador\s+de\s+apuestas|bet\s+builder|\d+\s*(?:selecciones|opciones)|[a-z0-9]?\s*selecciones|importe|stake|wager|to\s+win|payout|pago\s+potencial|ganancia|cuota\s+total|total\s+odds|retiro\s+de\s+fondo|cash\s*out|pendiente|ganada|ganadoras?|perdida|perdedor(?:a|as)?|nula|won|lost|pending|open|\d+\s*-\s*\d+|\d+(?:[.,]\d+)?|[a-z]{1,2}|[lj]{1,2})$/i;
 
 const PROP_KEYWORD_RE =
-  /\b(puntos|points|rebotes|rebounds|asistencias|asistencias|assists|triples|3pm|strikeouts|hits|yardas|yards|touchdowns?|goles|goals|tiros|shots|tarjetas|córners|corners|btts|ambos\s+equipos|doble\s+oportunidad)\b/i;
+  /\b(puntos|points|rebotes|rebounds|asistencias|assists|triples|3pm|strikeouts|hits|yardas|yards|touchdowns?|goles|goals|tiros|remates|shots|tarjetas|córners|corners|btts|ambos\s+equipos|ambas\s+mitades|doble\s+oportunidad|1[ªa°2]?\s*mitad)\b/i;
 
 const MARKET_CUE_RE =
-  /(?:\b(?:over|under|más\s*de|mas\s*de|menos\s*de)\s*\d|\b(?:over|under|más\s+de|mas\s+de|menos\s+de|alta|baja|moneyline|ml|ganador|1x2|hándicap|handicap|spread|run\s+line|puck\s+line|total\s+de)\b)/i;
+  /(?:\b(?:over|under|más\s*de|mas\s*de|menos\s*de)\s*[\do0-9]|\b(?:over|under|más\s+de|mas\s+de|menos\s+de|alta|baja|moneyline|ml|ganador|1x2|empate|resultado\s+final|hándicap|handicap|spread|run\s+line|puck\s+line|total\s+de)\b)/i;
+
+const SOCCER_CUE_RE =
+  /\b(goles|córners|corners|remates\s+a\s+puerta|ambas\s+mitades|pago\s+anticipado\s+por\s+2\s+goles|1[ªa°2]?\s*mitad|empate|juventus|monza|tottenham|hull\s+city|espanyol|celta\s+vigo|manchester\s+city|barcelona|real\s+zaragoza|malaga|levski\s+sofia|ludogorets)\b/i;
+
+function extractBetDate(text: string): string | undefined {
+  // DD/MM/YYYY or DD-MM-YYYY (common in Novibet / Caliente / Bet365 MX)
+  const dmy = /\b(0?[1-9]|[12]\d|3[01])[\/-](0?[1-9]|1[0-2])[\/-](20\d{2})\b/.exec(text);
+  if (dmy) {
+    const dd = dmy[1].padStart(2, '0');
+    const mm = dmy[2].padStart(2, '0');
+    return `${dmy[3]}-${mm}-${dd}`;
+  }
+  // ISO YYYY-MM-DD
+  const iso = /\b(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/.exec(text);
+  if (iso) return iso[0];
+  return undefined;
+}
 
 function normalizeMatchup(cleaned: string): string {
   return cleaned.replace(/\s+©\s+/g, ' @ ').replace(/\s+/g, ' ').trim();
@@ -157,6 +175,25 @@ function extractLegs(text: string, allBooks: string[]): BetLeg[] {
   let currentMatchup = '';
   let lastSubject = '';
   let pending: BetLeg | null = null;
+  let inCreadorBlock = false;
+  let creadorParts: string[] = [];
+  let creadorOdds: number | null = null;
+
+  const flushCreador = (matchup = '') => {
+    if (!inCreadorBlock) return;
+    const summary = creadorParts.filter(Boolean).join(' · ');
+    if (summary || matchup) {
+      legs.push({
+        matchup: matchup || currentMatchup,
+        selection: summary ? `Creador: ${summary}` : 'Creador',
+        odds: creadorOdds,
+        result: 'Pending',
+      });
+    }
+    inCreadorBlock = false;
+    creadorParts = [];
+    creadorOdds = null;
+  };
 
   const flushPending = () => {
     if (!pending) return;
@@ -172,17 +209,39 @@ function extractLegs(text: string, allBooks: string[]): BetLeg[] {
   };
 
   for (const rawLine of rawLines) {
-    // Skip header/stake/payout/bookmaker/odds-label lines
+    // Skip date/timestamp lines and early-payout promo notes
     if (
-      /\b(apuesta\s+combinada|combinada|same\s+game\s+parlay|crear\s+apuesta|creador\s+de\s+apuestas|bet\s+builder|selecciones|importe|stake|wager|to\s+win|payout|pago\s+potencial|cuota\s+total|total\s+odds|retiro\s+de\s+fondo)\b/i.test(
-        rawLine,
-      ) ||
-      /^(?:apuesta|cuota|momio|odds|monto|risk|bet\s+amount)\s*[:.]?\s*/i.test(rawLine)
+      /\b\d{1,2}[\/-]\d{1,2}[\/-]20\d{2}\b/.test(rawLine) ||
+      /pago\s+anticipado/i.test(rawLine)
     ) {
       continue;
     }
 
-    const cleaned = stripOddsAndIcons(rawLine);
+    // Detect Novibet "Creador" SGP block inside an Accumulator (e.g. "© *> Creador -120")
+    if (/(?:^|[\s©*+>])creador\b(?!\s+de\s+apuestas)/i.test(rawLine)) {
+      flushCreador();
+      flushPending();
+      inCreadorBlock = true;
+      creadorParts = [];
+      creadorOdds = extractLineOdds(rawLine);
+      lastSubject = '';
+      continue;
+    }
+
+    // Skip header/stake/payout/bookmaker/odds-label lines
+    if (
+      /\b(apuesta\s+combinada|combinada|acumulador|same\s+game\s+parlay|crear\s+apuesta|creador\s+de\s+apuestas|bet\s+builder|selecciones|opciones|importe|stake|wager|to\s+win|payout|pago\s+potencial|cuota\s+total|total\s+odds|retiro\s+de\s+fondo)\b/i.test(
+        rawLine,
+      ) ||
+      /^(?:apuesta|cuota|momio|odds|monto|risk|bet\s+amount)\s*[:.]?\s*/i.test(rawLine) ||
+      /\b(?:ganadoras?|perdedor(?:a|as)?)\b/i.test(rawLine)
+    ) {
+      continue;
+    }
+
+    // Strip inline currency amounts (e.g. "$32.00", "$60.00") from selection lines
+    const lineNoMoney = rawLine.replace(/(?:\$|€)\s*\d{1,6}(?:[.,]\d{1,2})?/g, '').trim();
+    const cleaned = stripOddsAndIcons(lineNoMoney);
     if (!cleaned || NOISE_LINE_RE.test(cleaned)) continue;
     if (bookSet.has(cleaned.toLowerCase().replace(/\.mx|\.com/g, ''))) continue;
     // Skip pure league + market header lines like "MLB · Moneyline" or "NBA Hándicap"
@@ -199,7 +258,9 @@ function extractLegs(text: string, allBooks: string[]): BetLeg[] {
     if (isMatchupLine(cleaned)) {
       const normalized = normalizeMatchup(cleaned);
       lastSubject = '';
-      if (pending && !pending.matchup) {
+      if (inCreadorBlock) {
+        flushCreador(normalized);
+      } else if (pending && !pending.matchup) {
         // Pick-before-matchup layout (e.g. Novibet): attach matchup and close leg
         pending.matchup = normalized;
         if (pending.odds == null && lineOdds != null) pending.odds = lineOdds;
@@ -212,15 +273,24 @@ function extractLegs(text: string, allBooks: string[]): BetLeg[] {
       continue;
     }
 
+    // Inside a Novibet "Creador" SGP block, collect sub-selections until the matchup line closes it
+    if (inCreadorBlock) {
+      const cleanSub = cleaned.replace(/\s+\d\?$/, '').trim();
+      if (cleanSub.length >= 2 && !/^(?:resultado\s+final|goles\s+más\/menos\s+de|total\s+de\s+remates\s+a\s+puerta)$/i.test(cleanSub)) {
+        creadorParts.push(cleanSub);
+      }
+      continue;
+    }
+
     if (isPickLine(rawLine, cleaned)) {
       const startsNewMarket =
         MARKET_CUE_RE.test(cleaned) || /[A-Za-z]{3,}\s+[+-]\d+(?:\.5)?\b/.test(cleaned);
       const isPropLabel = PROP_KEYWORD_RE.test(cleaned) && !MARKET_CUE_RE.test(cleaned);
 
       if (pending) {
-        // Merge a player/prop label line (e.g. "Franz Wagner - Puntos") onto an existing O/U line ("Más de 22.5")
+        // Merge a market/prop label line (e.g. "Franz Wagner - Puntos" or "Juventus - Goles Más/Menos de") onto an existing O/U line
         if (
-          isPropLabel &&
+          (isPropLabel || /más\/menos\s+de/i.test(cleaned)) &&
           MARKET_CUE_RE.test(pending.selection) &&
           !PROP_KEYWORD_RE.test(pending.selection)
         ) {
@@ -262,6 +332,7 @@ function extractLegs(text: string, allBooks: string[]): BetLeg[] {
     }
   }
 
+  flushCreador();
   flushPending();
   // Deduplicate identical legs so the first selection is never repeated
   const seen = new Set<string>();
@@ -302,13 +373,22 @@ export function parseBetSlipText(rawText: string, ref: RefData): ParsedBetSlip {
     detectedFields.push(`${legs.length} selecciones`);
   }
 
-  // 2. Bet Category (Parlay / Combinada / Straight)
+  // 1c. Bet Date (DD/MM/YYYY or YYYY-MM-DD)
+  const parsedDate = extractBetDate(text);
+  if (parsedDate) {
+    out.betDate = parsedDate;
+    detectedFields.push('Fecha');
+  }
+
+  // 2. Bet Category (Parlay / Combinada / Acumulador / Straight)
   const isExplicitSgp =
     /\b(sgp|same\s+game|crear\s+apuesta|creador\s+de\s+apuestas|bet\s+builder)\b/i.test(text);
   if (
     legs.length >= 2 ||
     isExplicitSgp ||
-    /\b(parlay|combinada|acumulada|múltiple|multiple|\d*\s*selecciones)\b/i.test(text)
+    /\b(parlay|combinada|acumulada|acumulador|múltiple|multiple|\d+\s*(?:selecciones|opciones))\b/i.test(
+      text,
+    )
   ) {
     out.betCategory = 'Parlay';
     detectedFields.push('Categoría');
@@ -320,13 +400,30 @@ export function parseBetSlipText(rawText: string, ref: RefData): ParsedBetSlip {
   }
 
   // 3. Result (Win / Loss / Push / Pending)
-  if (/\b(won|win|ganada|ganó|pagada|cashed|settled\s*win)\b/i.test(text)) {
-    out.result = 'Win';
-    detectedFields.push('Resultado');
-  } else if (/\b(lost|loss|perdida|perdió)\b/i.test(text)) {
+  // Check top header lines first so ticket status ("PERDEDORA" / "GANADORAS") overrides sub-leg notes ("Ganada por Pago Anticipado")
+  const headerLines = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 4)
+    .join('\n');
+  if (/\b(perdedor(?:a|as)?|perdida|perdió|lost|loss)\b/i.test(headerLines)) {
     out.result = 'Loss';
     detectedFields.push('Resultado');
-  } else if (/\b(push|void|empate|anulada|nula|reembolsada)\b/i.test(text)) {
+  } else if (/\b(ganadoras?|ganada|ganó|won|win|pagada|cashed|settled\s*win)\b/i.test(headerLines)) {
+    out.result = 'Win';
+    detectedFields.push('Resultado');
+  } else if (/\b(perdedor(?:a|as)?|perdida|perdió|lost|loss)\b/i.test(text)) {
+    out.result = 'Loss';
+    detectedFields.push('Resultado');
+  } else if (
+    /\b(won|win|ganadoras?|ganada|ganó|pagada|cashed|settled\s*win)\b/i.test(
+      text.replace(/ganada\s+por\s+pago\s+anticipado/gi, ''),
+    )
+  ) {
+    out.result = 'Win';
+    detectedFields.push('Resultado');
+  } else if (/\b(push|void|anulada|nula|reembolsada)\b/i.test(text)) {
     out.result = 'Push';
     detectedFields.push('Resultado');
   } else if (/\b(open|pending|abierta|pendiente|en juego|live)\b/i.test(text)) {
@@ -335,9 +432,10 @@ export function parseBetSlipText(rawText: string, ref: RefData): ParsedBetSlip {
 
   // 4. Bet Type + Spread / Total / O/U
   const ouMatch = /\b(over|under|más de|mas de|menos de|alta|baja)\s*(\d+(?:\.\d+)?)\b/i.exec(text);
-  const isProp = /\b(prop|strikeouts|rebounds|rebotes|assists|asistencias|points|puntos|triples|touchdown|goles|tarjetas|córners)\b/i.test(
-    text,
-  );
+  const isProp =
+    /\b(prop|strikeouts|rebounds|rebotes|assists|asistencias|points|puntos|triples|touchdown|tarjetas|remates\s+a\s+puerta|anotará)\b/i.test(
+      text,
+    );
   if (isProp) {
     out.betType = 'Prop';
     detectedFields.push('Tipo');
@@ -350,7 +448,7 @@ export function parseBetSlipText(rawText: string, ref: RefData): ParsedBetSlip {
       const totalVal = Number(ouMatch[2]);
       if (Number.isFinite(totalVal)) out.total = totalVal;
     }
-  } else if (ouMatch || /\b(total|over\/under|totales)\b/i.test(text)) {
+  } else if (ouMatch || /\b(total|over\/under|totales|córners|corners|goles\s+más\/menos)\b/i.test(text)) {
     out.betType = 'Total';
     detectedFields.push('Tipo');
     if (ouMatch) {
@@ -365,12 +463,12 @@ export function parseBetSlipText(rawText: string, ref: RefData): ParsedBetSlip {
   } else if (/\b(spread|hándicap|handicap|run line|puck line|ats)\b/i.test(text)) {
     out.betType = 'Spread';
     detectedFields.push('Tipo');
-  } else if (/\b(moneyline|ml|ganador|1x2|resultado final|a ganar)\b/i.test(text)) {
+  } else if (/\b(moneyline|ml|ganador|1x2|empate|resultado\s+final|resultado|a ganar)\b/i.test(text)) {
     out.betType = 'Moneyline';
     detectedFields.push('Tipo');
   }
 
-  // Spread value like -5.5 or +3.5 (distinct from American odds >= 100)
+  // Spread value like -5.5 or +3.5 (distinct from American odds >= 100 and scores like "0 - 0")
   const spreadMatch = /(?:^|[\s(])([+-](?:[0-4]?\d)(?:\.5)?)(?=[\s),]|$)/.exec(text);
   if (spreadMatch) {
     const val = Number(spreadMatch[1]);
@@ -385,7 +483,7 @@ export function parseBetSlipText(rawText: string, ref: RefData): ParsedBetSlip {
 
   // 5. Odds: prioritize total/header odds on parlays; fallback to first American or Decimal odds
   const totalOddsMatch =
-    /(?:cuota\s+total|total\s+odds|combinada|parlay|same\s+game\s+parlay|sgp|crear\s+apuesta|creador\s+de\s+apuestas)[^\n]{0,28}(?:[@©0OQ]\s*)?([+-]\d{3,4})/i.exec(
+    /(?:cuota\s+total|total\s+odds|combinada|acumulador|parlay|same\s+game\s+parlay|sgp|crear\s+apuesta|creador\s+de\s+apuestas)[^\n]{0,28}(?:[@©0OQ]\s*)?([+-]\d{3,4})/i.exec(
       text,
     );
   const americanMatch = totalOddsMatch ?? /(?:^|[\s(@©0OQ])\s*([+-]\d{3,4})(?=\s|$|[,)])/.exec(text);
@@ -408,7 +506,7 @@ export function parseBetSlipText(rawText: string, ref: RefData): ParsedBetSlip {
     }
   }
 
-  // 6. Bet Amount / Stake (prioritize explicit stake/wager/apuesta/importe labels over payout/to win)
+  // 6. Bet Amount / Stake (prioritize explicit stake/wager/apuesta/importe labels over payout/to win/ganadoras)
   const stakeLabelMatch =
     /(?:stake|wager|risk|bet amount|importe|monto|apostado|apuesta(?!\s+(?:combinada|simple|múltiple|multiple)))[^\n\d+-]{0,30}(?:\$|€|mxn|usd)\s*(\d{1,6}(?:[.,]\d{1,2})?)/i.exec(
       text,
@@ -423,10 +521,10 @@ export function parseBetSlipText(rawText: string, ref: RefData): ParsedBetSlip {
       detectedFields.push('Monto');
     }
   } else {
-    // Fallback: first currency amount not preceded by "to win" / "payout" / "ganancia"
+    // Fallback: first currency amount not preceded by "to win" / "payout" / "ganancia" / "ganadoras"
     const lines = text.split('\n');
     for (const line of lines) {
-      if (/\b(to win|payout|return|ganancia|pago potencial|cobro)\b/i.test(line)) continue;
+      if (/\b(to win|payout|return|ganancia|ganadoras?|pago potencial|cobro)\b/i.test(line)) continue;
       const curMatch = /(?:\$|€)\s*(\d{1,6}(?:[.,]\d{1,2})?)/.exec(line);
       if (curMatch) {
         const amt = Number(curMatch[1].replace(',', '.'));
@@ -487,6 +585,29 @@ export function parseBetSlipText(rawText: string, ref: RefData): ParsedBetSlip {
       }
     }
     if (out.team) break;
+  }
+
+  // Soccer fallback league detection when soccer keywords or clubs appear
+  if (!out.league && SOCCER_CUE_RE.test(text)) {
+    const soccerLeague =
+      ref.leagues.find((l) => /^soccer$/i.test(l)) ??
+      ref.leagues.find((l) => /^epl$/i.test(l)) ??
+      ref.leagues.find((l) => /^mls$/i.test(l));
+    if (soccerLeague) {
+      out.league = soccerLeague;
+      detectedFields.push('Liga');
+    }
+  }
+
+  // Straight-bet fallback: if team wasn't in the catalog, use the extracted single leg's matchup/selection
+  if (out.legs.length < 2 && legs.length === 1) {
+    if (!out.team && legs[0].matchup) {
+      out.team = legs[0].matchup;
+      detectedFields.push('Equipo');
+    }
+    if (!out.description && legs[0].selection) {
+      out.description = legs[0].selection;
+    }
   }
 
   // 8. Finalize Parlay / Same Game Parlay title & description when multiple legs were detected
