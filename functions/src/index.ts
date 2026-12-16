@@ -15,7 +15,7 @@ const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
 const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
 const STRIPE_PRO_PRICE_ID = defineSecret('STRIPE_PRO_PRICE_ID');
 
-const FREE_MAX_AI_SCANS_PER_MONTH = 5;
+const FREE_MAX_AI_SCANS_PER_MONTH = 10;
 const GEMINI_MODEL = 'gemini-4-hydrogen';
 
 async function requireUid(authHeader?: string): Promise<string | null> {

@@ -8,7 +8,7 @@ import {
 } from 'firebase/auth';
 import { Lock, LogIn, Mail, ShieldCheck, Sparkles, UserPlus } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
-import { isEarlyAdopterTimestamp } from '../lib/cloudStore';
+import { FREE_MAX_AI_SCANS_PER_MONTH, isEarlyAdopterTimestamp } from '../lib/cloudStore';
 
 interface AuthGateProps {
   onContinueDemo: () => void;
@@ -113,8 +113,8 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
           </p>
           <p className="text-[11px] text-faint">
             {isEarlyAdopterTimestamp()
-              ? 'Promo lanzamiento (hasta 31 dic): regístrate gratis y conserva 2 bankrolls de por vida (después será 1) · 5 escaneos IA/mes · Sin tarjeta.'
-              : 'Plan gratis: 1 bankroll, 5 escaneos IA/mes y registro manual ilimitado · Sin tarjeta.'}
+              ? `Promo lanzamiento (hasta 31 dic): regístrate gratis y conserva 2 bankrolls de por vida (después será 1) · ${FREE_MAX_AI_SCANS_PER_MONTH} escaneos/mes · Sin tarjeta.`
+              : `Plan gratis: 1 bankroll, ${FREE_MAX_AI_SCANS_PER_MONTH} escaneos/mes y registro manual ilimitado · Sin tarjeta.`}
           </p>
         </div>
 

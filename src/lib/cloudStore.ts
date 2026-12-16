@@ -24,7 +24,7 @@ export const FREE_MAX_BANKROLLS_BETA = 2;
 export const FREE_MAX_BANKROLLS_STANDARD = 1;
 export const EARLY_ADOPTER_CUTOFF_MS = Date.parse('2027-01-01T00:00:00Z');
 export const FREE_MAX_BANKROLLS = FREE_MAX_BANKROLLS_BETA;
-export const FREE_MAX_AI_SCANS_PER_MONTH = 5;
+export const FREE_MAX_AI_SCANS_PER_MONTH = 10;
 export const ADMIN_EMAILS = ['chrislara0@gmail.com'] as const;
 
 export function isEarlyAdopterTimestamp(createdAtMs?: number | null): boolean {
