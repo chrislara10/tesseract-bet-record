@@ -569,6 +569,7 @@ export function BetModal({
   const inputCls = 'bj-input w-full';
   const labelCls = 'block text-xs font-semibold text-muted mb-1';
   const isSplitScan = mode === 'scan' && Boolean(scanImageUrl);
+  const cloudAiActive = Boolean(isCloudAiProxyConfigured && auth?.currentUser);
 
   const formFields = (
     <div className="space-y-4">
@@ -1459,22 +1460,24 @@ export function BetModal({
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
                       <span className="font-semibold text-ink">
-                        {geminiKey
-                          ? 'IA Visión (Gemini 4) activa — lee íconos ✅/❌, deportes y cualquier casino'
+                        {cloudAiActive || geminiKey
+                          ? 'IA Visión (Gemini 4) activa — lee íconos ✅/❌, deportes, Parlays y cualquier casino'
                           : 'Modo OCR local (Tesseract) — activa IA Visión gratis para leer ✅/❌'}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowKeyInput((v) => !v)}
-                      className="inline-flex items-center gap-1 font-semibold text-accent hover:text-accent-hi cursor-pointer"
-                    >
-                      <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{geminiKey ? 'Cambiar API Key' : 'Activar IA Visión gratis'}</span>
-                    </button>
+                    {!cloudAiActive && (
+                      <button
+                        type="button"
+                        onClick={() => setShowKeyInput((v) => !v)}
+                        className="inline-flex items-center gap-1 font-semibold text-accent hover:text-accent-hi cursor-pointer"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{geminiKey ? 'Cambiar API Key' : 'Activar IA Visión gratis'}</span>
+                      </button>
+                    )}
                   </div>
 
-                  {showKeyInput && (
+                  {!cloudAiActive && showKeyInput && (
                     <div className="pt-2 border-t border-rule space-y-2">
                       <p className="text-[11px] text-muted">
                         Obtén una API Key gratuita (\$0, sin tarjeta) en{' '}
@@ -1603,22 +1606,26 @@ export function BetModal({
                     </div>
                   )}
 
-                  {/* Always-available Gemini 4 Vision Key toggle in split screen */}
+                  {/* Gemini 4 Vision status / optional BYOK toggle in offline demo mode */}
                   <div className="rounded-xl bg-paper-2 border border-rule px-3.5 py-2.5 space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
                         <Sparkles className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-                        <span>{geminiKey ? 'Gemini 4 Vision activo' : 'IA Visión inactiva'}</span>
+                        <span>
+                          {cloudAiActive || geminiKey ? 'Gemini 4 Vision activo' : 'IA Visión inactiva'}
+                        </span>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowKeyInput((v) => !v)}
-                        className="font-semibold text-accent hover:text-accent-hi cursor-pointer"
-                      >
-                        {geminiKey ? 'Cambiar Key' : 'Activar gratis'}
-                      </button>
+                      {!cloudAiActive && (
+                        <button
+                          type="button"
+                          onClick={() => setShowKeyInput((v) => !v)}
+                          className="font-semibold text-accent hover:text-accent-hi cursor-pointer"
+                        >
+                          {geminiKey ? 'Cambiar Key' : 'Activar gratis'}
+                        </button>
+                      )}
                     </div>
-                    {showKeyInput && (
+                    {!cloudAiActive && showKeyInput && (
                       <div className="space-y-1.5 pt-1.5 border-t border-rule">
                         <p className="text-[11px] text-muted">
                           Key gratis en{' '}

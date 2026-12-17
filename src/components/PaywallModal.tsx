@@ -4,7 +4,7 @@ import {
   FREE_MAX_AI_SCANS_PER_MONTH,
   FREE_MAX_BANKROLLS_STANDARD,
 } from '../lib/cloudStore';
-import { auth } from '../lib/firebase';
+import { auth, FUNCTIONS_BASE_URL } from '../lib/firebase';
 import { trackEvent } from '../lib/telemetry';
 
 export type PaywallReason = 'bankrolls' | 'ai_scans' | 'upgrade';
@@ -30,7 +30,7 @@ export function PaywallModal({
   const [billingInterval, setBillingInterval] = useState<BillingInterval>('year');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const functionsUrl = (import.meta.env.VITE_FUNCTIONS_URL as string | undefined)?.trim();
+  const functionsUrl = FUNCTIONS_BASE_URL;
 
   useEffect(() => {
     trackEvent('paywall_viewed', { reason });

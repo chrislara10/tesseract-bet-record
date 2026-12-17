@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { signOut } from 'firebase/auth';
 import { AlertTriangle, Trash2, X } from 'lucide-react';
-import { auth } from '../lib/firebase';
+import { auth, FUNCTIONS_BASE_URL } from '../lib/firebase';
 
 interface DeleteAccountModalProps {
   userEmail?: string | null;
@@ -24,7 +24,7 @@ export function DeleteAccountModal({
   const [confirmText, setConfirmText] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const functionsUrl = (import.meta.env.VITE_FUNCTIONS_URL as string | undefined)?.trim();
+  const functionsUrl = FUNCTIONS_BASE_URL;
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {

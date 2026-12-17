@@ -13,6 +13,8 @@ functions/lib/
 .firebase/
 .hallmark/
 *.traineddata
+configurar-pro.cmd
+configurar-webhook.cmd
 .DS_Store
 Thumbs.db
 *.log

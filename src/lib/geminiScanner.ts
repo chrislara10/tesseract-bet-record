@@ -1,12 +1,11 @@
 import type { BetLeg, BetResult, RefData } from '../types/bet';
+import { FUNCTIONS_BASE_URL } from './firebase';
 import { formatLegsSummary, type ParsedBetSlip } from './ocrParser';
 
 const GEMINI_KEY_STORAGE = 'bettracker.gemini_api_key';
 export const GEMINI_VISION_MODEL = 'gemini-4-hydrogen';
 
-export const FUNCTIONS_BASE_URL = (
-  import.meta.env.VITE_FUNCTIONS_URL as string | undefined
-)?.trim() || '';
+export { FUNCTIONS_BASE_URL };
 
 export const isCloudAiProxyConfigured = Boolean(FUNCTIONS_BASE_URL);
 

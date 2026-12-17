@@ -17,6 +17,81 @@ const STRIPE_PRO_PRICE_ID = defineSecret('STRIPE_PRO_PRICE_ID');
 const STRIPE_PRO_ANNUAL_PRICE_ID = defineSecret('STRIPE_PRO_ANNUAL_PRICE_ID');
 
 const FREE_MAX_AI_SCANS_PER_MONTH = 10;
+const SLIP_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    sportsbook: {
+      type: 'string',
+      description:
+        'Sportsbook name if visible (e.g. Bet365, Caliente, Novibet, Betano, Stake, PlayDoIt, Draftea, Codere, DraftKings, FanDuel).',
+    },
+    league: {
+      type: 'string',
+      description:
+        'League inferred from teams, players, or sport icons (NBA, NFL, MLB, NHL, Soccer, NCAAB, NCAAF, UFC, Tennis).',
+    },
+    betType: {
+      type: 'string',
+      enum: ['Moneyline', 'Spread', 'Total', 'Prop', 'Future'],
+    },
+    betCategory: {
+      type: 'string',
+      enum: ['Straight', 'Parlay', 'Teaser'],
+    },
+    isSgp: {
+      type: 'boolean',
+      description: 'True if Same Game Parlay / Creador de Apuestas / Crear Apuesta.',
+    },
+    team: {
+      type: 'string',
+      description:
+        'Team name for a straight bet, or concise summary title for a parlay/SGP.',
+    },
+    betAmount: {
+      type: 'number',
+      description: 'Stake / wager risked ("Importe", "Apuesta", "Stake"), NOT payout.',
+    },
+    odds: {
+      type: 'number',
+      description:
+        'Overall American odds as integer (e.g. +205 -> 205, -110 -> -110). Convert decimal odds to American integers.',
+    },
+    result: {
+      type: 'string',
+      enum: ['Win', 'Loss', 'Push', 'Pending'],
+      description:
+        'Overall status from icons/text: green checkmark = Win, red X = Loss, void/push = Push, open/clock = Pending.',
+    },
+    betDate: {
+      type: 'string',
+      description: 'Date in YYYY-MM-DD if visible on the slip.',
+    },
+    spread: { type: 'number' },
+    total: { type: 'number' },
+    overUnder: { type: 'string', enum: ['Over', 'Under'] },
+    player: { type: 'string' },
+    propTarget: { type: 'string' },
+    legs: {
+      type: 'array',
+      description:
+        'Individual selections ONLY when the ticket has 2+ selections (Parlay or SGP). Return empty array [] for a single straight bet. Never duplicate a leg.',
+      items: {
+        type: 'object',
+        properties: {
+          matchup: { type: 'string' },
+          selection: { type: 'string' },
+          odds: { type: 'number' },
+          result: {
+            type: 'string',
+            enum: ['Win', 'Loss', 'Push', 'Pending'],
+          },
+        },
+        required: ['matchup', 'selection', 'result'],
+      },
+    },
+  },
+  required: ['betCategory', 'isSgp', 'result', 'legs'],
+};
 const GEMINI_MODEL = 'gemini-4-hydrogen';
 const MAX_IMAGE_BASE64_CHARS = 11_000_000; // ~8 MB binary image
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
@@ -157,9 +232,15 @@ export const scanBetSlip = onRequest(
       const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY.value() });
       const leaguesHint = sanitizeLeaguesHint(leagues);
       const prompt = [
-        'You are an expert sports betting slip parser. Analyze this bet slip screenshot and return ONLY valid JSON.',
-        'Read green checkmark = Win, red X = Loss, open/clock = Pending. Extract all unique legs for parlays/SGPs.',
-        `Known leagues: ${leaguesHint}.`,
+        'You are an expert sports betting slip parser. Analyze this bet slip screenshot and return ONLY valid JSON matching the schema.',
+        'Rules:',
+        '1. Read visual status icons: green checkmark = Win, red X = Loss, gray/void = Push, open/clock/no icon = Pending.',
+        '2. Read sport ball icons (basketball = NBA, football = NFL, baseball = MLB, soccer ball = Soccer) to determine `league`.',
+        '3. If the ticket has 2 or more selections ("Apuesta Combinada", "Acumulador", "Parlay", "Creador de Apuestas", "Same Game Parlay"), put EVERY unique selection into `legs[]` with its exact decimal line, matchup, leg odds, and leg status. Do NOT repeat or duplicate any leg.',
+        '4. If it is a single straight bet, set `legs` to an empty array `[]`.',
+        '5. Top-level `odds` MUST be the overall ticket American odds (e.g. +205 -> 205, -111 -> -111). Convert decimal odds to American integers.',
+        '6. `betAmount` MUST be the stake/wager risked ("Importe", "Apuesta", "Stake"), NOT the payout ("Ganadoras", "Pago potencial").',
+        `Known leagues in this tracker: ${leaguesHint}.`,
       ].join('\n');
 
       const interaction = await ai.interactions.create({
@@ -172,6 +253,7 @@ export const scanBetSlip = onRequest(
         response_format: {
           type: 'text',
           mime_type: 'application/json',
+          schema: SLIP_JSON_SCHEMA,
         },
       });
 
@@ -227,7 +309,7 @@ export const createCheckoutSession = onRequest(
         ? STRIPE_PRO_ANNUAL_PRICE_ID.value().trim()
         : STRIPE_PRO_PRICE_ID.value().trim();
 
-    if (!priceId) {
+    if (!priceId || !priceId.startsWith('price_')) {
       res.status(503).json({
         error:
           billingInterval === 'year'

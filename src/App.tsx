@@ -48,7 +48,7 @@ import {
   getLocalMonthlyScanCount,
   incrementLocalMonthlyScanCount,
 } from './lib/scanQuota';
-import { auth, isFirebaseConfigured } from './lib/firebase';
+import { auth, FUNCTIONS_BASE_URL, isFirebaseConfigured } from './lib/firebase';
 import {
   deleteUserBet,
   deleteUserBetsBatch,
@@ -669,7 +669,7 @@ export default function App() {
   }
 
   async function handleOpenCustomerPortal() {
-    const functionsUrl = (import.meta.env.VITE_FUNCTIONS_URL as string | undefined)?.trim();
+    const functionsUrl = FUNCTIONS_BASE_URL;
     if (!functionsUrl || !auth?.currentUser) {
       notify('El portal de suscripción estará disponible al desplegar Cloud Functions.');
       return;

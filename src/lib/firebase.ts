@@ -24,6 +24,12 @@ export const isFirebaseConfigured = Boolean(
     firebaseConfig.appId,
 );
 
+export const FUNCTIONS_BASE_URL =
+  (import.meta.env.VITE_FUNCTIONS_URL as string | undefined)?.trim() ||
+  (isFirebaseConfigured && firebaseConfig.projectId
+    ? `https://us-central1-${firebaseConfig.projectId.trim()}.cloudfunctions.net`
+    : '');
+
 let app: FirebaseApp | null = null;
 let auth: Auth | null = null;
 let db: Firestore | null = null;
