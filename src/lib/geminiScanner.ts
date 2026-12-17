@@ -1,4 +1,3 @@
-import { GoogleGenAI } from '@google/genai';
 import type { BetLeg, BetResult, RefData } from '../types/bet';
 import { formatLegsSummary, type ParsedBetSlip } from './ocrParser';
 
@@ -283,6 +282,7 @@ export async function scanBetSlipWithGemini(
   ref: RefData,
 ): Promise<ParsedBetSlip> {
   const { data, mimeType } = await fileToBase64(file);
+  const { GoogleGenAI } = await import('@google/genai');
   const ai = new GoogleGenAI({ apiKey });
 
   const leaguesHint = ref.leagues.slice(0, 15).join(', ');

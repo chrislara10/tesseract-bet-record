@@ -3,6 +3,7 @@ export type TimeFrame = 'Last_7_Days' | 'Last_30_Days' | 'All_Time';
 export type MetricKey = 'Risk' | 'Profit' | 'ROI' | 'CLV';
 export type TrendGranularity = 'Days' | 'Weeks';
 export type UserPlan = 'free' | 'pro';
+export type CurrencyCode = 'MXN' | 'USD' | 'EUR';
 export type TransactionType = 'deposit' | 'withdrawal' | 'bonus';
 
 export interface BankrollTransaction {
@@ -56,6 +57,7 @@ export interface Bet {
   tag?: string;
   description?: string;
   legs?: BetLeg[];
+  isFreebet?: boolean;
 }
 
 export interface ComputedBet extends Bet {
@@ -104,6 +106,7 @@ export interface RefData {
   onboarded?: boolean;
   preferredSportsbook?: string;
   bankrollPrefs?: BankrollPrefs;
+  currency?: CurrencyCode;
   transactions?: BankrollTransaction[];
 }
 

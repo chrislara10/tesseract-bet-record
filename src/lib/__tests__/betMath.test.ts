@@ -8,6 +8,8 @@ import {
   calcKellyStake,
   calcToWin,
   computeBets,
+  currencySymbolFor,
+  formatCurrency,
   getCurrentWinStreak,
   impliedProbability,
 } from '../betMath';
@@ -156,5 +158,84 @@ describe('betMath — exact parity with SportsbookScout Bet Tracker v10.xlsx', (
     expect(getFreeMaxBankrolls(Date.parse('2026-12-15T12:00:00Z'))).toBe(2);
     expect(getFreeMaxBankrolls(Date.parse('2027-01-01T00:00:00Z'))).toBe(1);
     expect(getFreeMaxBankrolls(Date.parse('2027-03-10T18:00:00Z'))).toBe(1);
+  });
+
+  it('handles Freebet SNR math: +toWin on Win, $0 on Loss, and $0 pending bankroll deduction', () => {
+    const freebets: Bet[] = [
+      {
+        id: 'fb-win',
+        betDate: '2026-12-10',
+        sportsbook: 'FanDuel',
+        league: 'NBA',
+        betType: 'Moneyline',
+        team: 'Detroit Pistons',
+        betAmount: 100,
+        odds: 150,
+        result: 'Win',
+        gameState: 'Pregame',
+        betCategory: 'Straight',
+        isFreebet: true,
+      },
+      {
+        id: 'fb-loss',
+        betDate: '2026-12-11',
+        sportsbook: 'FanDuel',
+        league: 'NBA',
+        betType: 'Moneyline',
+        team: 'Chicago Bulls',
+        betAmount: 100,
+        odds: -110,
+        result: 'Loss',
+        gameState: 'Pregame',
+        betCategory: 'Straight',
+        isFreebet: true,
+      },
+      {
+        id: 'fb-pending',
+        betDate: '2026-12-12',
+        sportsbook: 'FanDuel',
+        league: 'NBA',
+        betType: 'Moneyline',
+        team: 'Boston Celtics',
+        betAmount: 200,
+        odds: 120,
+        result: 'Pending',
+        gameState: 'Pregame',
+        betCategory: 'Straight',
+        isFreebet: true,
+      },
+    ];
+
+    const computed = computeBets(freebets, seed.ref);
+    // Starting bankroll in seed.ref is 575
+    expect(computed[0].toWin).toBe(150);
+    expect(computed[0].potentialReturn).toBe(150); // SNR: stake not returned
+    expect(computed[0].profit).toBe(150);
+    expect(computed[0].endingBankroll).toBe(725);
+    expect(computed[0].cumulativeRisk).toBe(0);
+
+    // Losing freebet does NOT deduct from real cash balance
+    expect(computed[1].profit).toBe(0);
+    expect(computed[1].endingBankroll).toBe(725);
+    expect(computed[1].cumulativeRisk).toBe(0);
+
+    // Pending freebet does NOT tie up real cash balance
+    expect(computed[2].profit).toBeNull();
+    expect(computed[2].endingBankroll).toBe(725);
+
+    const summary = buildBankrollBySportsbook(computed, seed.ref);
+    expect(summary.currentTotal).toBe(725);
+    const fdRow = summary.rows.find((r) => r.sportsbook === 'FanDuel')!;
+    expect(fdRow.pendingRisk).toBe(0);
+    expect(fdRow.settledProfit).toBe(150);
+  });
+
+  it('formats MXN ($), USD (US$), and EUR (€) currency symbols accurately', () => {
+    expect(currencySymbolFor('MXN')).toBe('$');
+    expect(currencySymbolFor('USD')).toBe('US$');
+    expect(currencySymbolFor('EUR')).toBe('€');
+    expect(formatCurrency(1250.5, true, currencySymbolFor('MXN'))).toBe('+$1,250.50');
+    expect(formatCurrency(1250.5, true, currencySymbolFor('USD'))).toBe('+US$1,250.50');
+    expect(formatCurrency(-300, false, currencySymbolFor('EUR'))).toBe('-€300.00');
   });
 });

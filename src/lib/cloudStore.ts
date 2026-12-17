@@ -15,6 +15,7 @@ import type {
   BankrollProfile,
   BankrollTransaction,
   Bet,
+  CurrencyCode,
   RefData,
   UserPlan,
 } from '../types/bet';
@@ -83,6 +84,7 @@ function sanitizeBetForFirestore(bet: Bet): Record<string, unknown> {
   if (bet.tag) out.tag = bet.tag;
   if (bet.description) out.description = bet.description;
   if (bet.legs && bet.legs.length > 0) out.legs = bet.legs;
+  if (typeof bet.isFreebet === 'boolean') out.isFreebet = bet.isFreebet;
 
   return out;
 }
@@ -195,6 +197,7 @@ export function subscribeUserBets(
           tag: (raw.tag as string | undefined) ?? '',
           description: (raw.description as string | undefined) ?? '',
           legs: Array.isArray(raw.legs) ? (raw.legs as Bet['legs']) : undefined,
+          isFreebet: typeof raw.isFreebet === 'boolean' ? raw.isFreebet : undefined,
         };
       });
       rows.sort((a, b) => a.betDate.localeCompare(b.betDate));
@@ -266,6 +269,10 @@ export function subscribeUserRef(
     const transactions = Array.isArray(raw.transactions)
       ? (raw.transactions as BankrollTransaction[])
       : undefined;
+    const currency: CurrencyCode | undefined =
+      raw.currency === 'MXN' || raw.currency === 'USD' || raw.currency === 'EUR'
+        ? raw.currency
+        : undefined;
     onData(
       {
         sportsbooks: Array.isArray(raw.sportsbooks) ? raw.sportsbooks : defaultRef.sportsbooks,
@@ -280,6 +287,7 @@ export function subscribeUserRef(
         preferredSportsbook:
           typeof raw.preferredSportsbook === 'string' ? raw.preferredSportsbook : undefined,
         bankrollPrefs,
+        currency,
         transactions,
         // Keep the 1,765-team static catalog bundled locally to keep Firestore docs tiny (~1 KB)
         teamsByLeague: defaultRef.teamsByLeague,
@@ -306,6 +314,7 @@ export async function saveUserRef(uid: string, ref: RefData): Promise<void> {
   if (typeof ref.onboarded === 'boolean') payload.onboarded = ref.onboarded;
   if (ref.preferredSportsbook) payload.preferredSportsbook = ref.preferredSportsbook;
   if (ref.bankrollPrefs) payload.bankrollPrefs = ref.bankrollPrefs;
+  if (ref.currency) payload.currency = ref.currency;
   if (Array.isArray(ref.transactions)) payload.transactions = ref.transactions;
   await setDoc(refDoc, payload);
 }

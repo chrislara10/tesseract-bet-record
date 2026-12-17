@@ -48,11 +48,14 @@ export function RefView({
   const [bankrollPrefs, setBankrollPrefs] = useState<BankrollPrefs>(
     () => refData.bankrollPrefs ?? getBankrollPrefs(),
   );
-  const [currency, setCurrencyState] = useState<CurrencyCode>(() => getCurrency());
+  const [currency, setCurrencyState] = useState<CurrencyCode>(
+    () => refData.currency ?? getCurrency(),
+  );
 
   function updateCurrency(next: CurrencyCode) {
     setCurrency(next);
     setCurrencyState(next);
+    onChange({ ...refData, currency: next });
   }
 
   function updatePrefs(patch: Partial<BankrollPrefs>) {
@@ -481,7 +484,7 @@ export function RefView({
                   {(
                     [
                       { code: 'MXN', label: 'MXN ($)' },
-                      { code: 'USD', label: 'USD ($)' },
+                      { code: 'USD', label: 'USD (US$)' },
                       { code: 'EUR', label: 'EUR (€)' },
                     ] as const
                   ).map((c) => (

@@ -48,6 +48,7 @@ rules_version = '2';
 //   - tag: string | null (<= 60 chars) - Custom user tag
 //   - description: string | null (<= 2000 chars) - Notes / bet slip description
 //   - legs: list | null (<= 25 items) - Parlay/teaser leg objects
+//   - isFreebet: bool | null - Whether wager is a promotional freebet (stake not returned on Win, $0 loss on Loss)
 //   - updatedAt: timestamp | null (if present and non-null, must equal request.time) - Last updated server timestamp
 //
 // Collection: users/{userId}/config
@@ -63,6 +64,7 @@ rules_version = '2';
 //   - teamsByLeague: map | null (<= 100 entries) - League -> team list lookup
 //   - onboarded: bool | null - Whether user completed onboarding flow
 //   - preferredSportsbook: string | null (<= 60 chars) - Default sportsbook selection
+//   - currency: string | null (enum: 'MXN' | 'USD' | 'EUR') - Display currency preference
 //   - bankrollPrefs: map | null - Synced staking prefs ({ unitPct: number (0..25], basis: 'total'|'sportsbook', defaultStrategy: 'flat'|'kelly' })
 //   - bankrolls: list | null (<= 1 item for standard free tier, <= 2 items for Founding Beta free tier with createdAt < 2027-01-01 UTC, <= 50 items for pro tier) - Multi-bankroll profiles
 //   - transactions: list | null (<= 500 items) - Bankroll cash transactions (deposits, withdrawals, bonuses)
@@ -241,6 +243,7 @@ service cloud.firestore {
           'tag',
           'description',
           'legs',
+          'isFreebet',
           'updatedAt'
         ]) &&
         hasRequiredFields(data, [
@@ -288,6 +291,7 @@ service cloud.firestore {
         isOptionalString(data, 'tag', 60) &&
         isOptionalString(data, 'description', 2000) &&
         isOptionalList(data, 'legs', 25) &&
+        isOptionalBool(data, 'isFreebet') &&
         isOptionalServerTimestamp(data, 'updatedAt');
     }
 
@@ -339,6 +343,7 @@ service cloud.firestore {
           'teamsByLeague',
           'onboarded',
           'preferredSportsbook',
+          'currency',
           'bankrollPrefs',
           'bankrolls',
           'transactions',
@@ -354,6 +359,11 @@ service cloud.firestore {
         isOptionalMap(data, 'teamsByLeague', 100) &&
         isOptionalBool(data, 'onboarded') &&
         isOptionalString(data, 'preferredSportsbook', 60) &&
+        (
+          !('currency' in data) ||
+          data.currency == null ||
+          (data.currency is string && data.currency in ['MXN', 'USD', 'EUR'])
+        ) &&
         isValidBankrollPrefs(data) &&
         isValidBankrolls(userId, data) &&
         isOptionalList(data, 'transactions', 500) &&

@@ -1,14 +1,12 @@
 import seedData from '../data/seedData.json';
-import type { AppState, BankrollPrefs } from '../types/bet';
+import type { AppState, BankrollPrefs, CurrencyCode } from '../types/bet';
 
-export type { BankrollPrefs };
+export type { BankrollPrefs, CurrencyCode };
 
 const STORAGE_KEY = 'sportsbookscout_bet_tracker_v1';
 const PREFERRED_BOOK_KEY = 'bettracker.preferred_sportsbook';
 const BANKROLL_PREFS_KEY = 'bettracker.bankroll_prefs';
 const CURRENCY_KEY = 'bettracker.currency';
-
-export type CurrencyCode = 'MXN' | 'USD' | 'EUR';
 
 export function getCurrency(): CurrencyCode {
   try {

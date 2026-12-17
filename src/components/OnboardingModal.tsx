@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Check, Info, ShieldCheck, Sparkles, Star, Wallet, X } from 'lucide-react';
-import type { BankrollPrefs, SportsbookRef } from '../types/bet';
+import type { BankrollPrefs, CurrencyCode, SportsbookRef } from '../types/bet';
 import { MEXICO_SPORTSBOOKS } from '../lib/ocrParser';
-import { formatCurrency } from '../lib/betMath';
+import { currencySymbolFor, formatCurrency } from '../lib/betMath';
+import { getCurrency, setCurrency } from '../lib/storage';
 
 export const UNIT_PCT_GUIDES: Record<number, { label: string; desc: string }> = {
   0.5: {
@@ -27,10 +28,12 @@ interface OnboardingModalProps {
   initialBankrollName?: string;
   initialSportsbooks?: SportsbookRef[];
   initialPrefs?: BankrollPrefs;
+  initialCurrency?: CurrencyCode;
   onComplete: (payload: {
     bankrollName: string;
     sportsbooks: SportsbookRef[];
     prefs: BankrollPrefs;
+    currency: CurrencyCode;
   }) => void;
   onSkipDemo?: () => void;
   onClose?: () => void;
@@ -40,12 +43,14 @@ export function OnboardingModal({
   initialBankrollName,
   initialSportsbooks,
   initialPrefs,
+  initialCurrency,
   onComplete,
   onSkipDemo,
   onClose,
 }: OnboardingModalProps) {
   const [step, setStep] = useState<1 | 2>(1);
   const [bankrollName, setBankrollName] = useState(initialBankrollName || 'Principal');
+  const [currency, setCurrencyState] = useState<CurrencyCode>(() => initialCurrency ?? getCurrency());
   const [selectedBooks, setSelectedBooks] = useState<string[]>(() =>
     initialSportsbooks && initialSportsbooks.length > 0
       ? initialSportsbooks.map((s) => s.name)
@@ -110,8 +115,15 @@ export function OnboardingModal({
   const primaryBookBalance = Number(balances[primaryBookName]) || 0;
   const previewBaseAmount = basis === 'total' ? totalStarting : primaryBookBalance;
   const unitGuide = UNIT_PCT_GUIDES[unitPct] ?? UNIT_PCT_GUIDES[1];
+  const sym = currencySymbolFor(currency);
+
+  function handleCurrencyPick(next: CurrencyCode) {
+    setCurrency(next);
+    setCurrencyState(next);
+  }
 
   function handleFinish() {
+    setCurrency(currency);
     const sportsbooks: SportsbookRef[] = selectedBooks.map((name) => ({
       name,
       startingBalance: Math.max(0, Number(balances[name]) || 0),
@@ -124,6 +136,7 @@ export function OnboardingModal({
         basis,
         defaultStrategy: 'flat',
       },
+      currency,
     });
   }
 
@@ -175,17 +188,46 @@ export function OnboardingModal({
         <div className="p-6 space-y-5 max-h-[68vh] overflow-y-auto">
           {step === 1 ? (
             <>
-              <div>
-                <label className="block text-xs font-semibold text-muted mb-1.5">
-                  Nombre de tu primer Bankroll
-                </label>
-                <input
-                  value={bankrollName}
-                  onChange={(e) => setBankrollName(e.target.value)}
-                  placeholder="Ej. Principal, NBA 2026..."
-                  className="bj-input w-full"
-                  maxLength={40}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-muted mb-1.5">
+                    Nombre de tu primer Bankroll
+                  </label>
+                  <input
+                    value={bankrollName}
+                    onChange={(e) => setBankrollName(e.target.value)}
+                    placeholder="Ej. Principal, NBA 2026..."
+                    className="bj-input w-full"
+                    maxLength={40}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-muted mb-1.5">
+                    Moneda de tu Bankroll
+                  </label>
+                  <div className="grid grid-cols-3 bg-paper-2 p-1 rounded-pill border border-rule h-10 items-center">
+                    {(
+                      [
+                        { code: 'MXN', label: 'MXN ($)' },
+                        { code: 'USD', label: 'USD (US$)' },
+                        { code: 'EUR', label: 'EUR (€)' },
+                      ] as const
+                    ).map((c) => (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => handleCurrencyPick(c.code)}
+                        className={`py-1 rounded-pill text-xs font-semibold transition-colors cursor-pointer ${
+                          currency === c.code
+                            ? 'bg-accent text-white shadow-sm'
+                            : 'text-muted hover:text-ink'
+                        }`}
+                      >
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               <div className="space-y-2">
@@ -253,7 +295,7 @@ export function OnboardingModal({
                     <span>Saldo inicial por casa</span>
                   </span>
                   <span className="num font-bold text-success">
-                    Total: {formatCurrency(totalStarting)}
+                    Total: {formatCurrency(totalStarting, false, sym)}
                   </span>
                 </div>
                 {selectedBooks.length > 1 && (
@@ -314,7 +356,7 @@ export function OnboardingModal({
                     {unitPct}%{' '}
                     {basis === 'sportsbook' && primaryBookName ? `(${primaryBookName}) ` : ''}=
                     {' '}
-                    {formatCurrency((previewBaseAmount * unitPct) / 100)}
+                    {formatCurrency((previewBaseAmount * unitPct) / 100, false, sym)}
                   </span>
                 </div>
 
@@ -367,11 +409,11 @@ export function OnboardingModal({
                 <p className="text-[11px] text-muted leading-relaxed">
                   {basis === 'total' ? (
                     <>
-                      <strong className="text-ink">Sobre Bankroll total:</strong> calcula tu unidad sumando todas tus casas ({formatCurrency(totalStarting)}). Ideal si administras todo tu capital como un solo fondo.
+                      <strong className="text-ink">Sobre Bankroll total:</strong> calcula tu unidad sumando todas tus casas ({formatCurrency(totalStarting, false, sym)}). Ideal si administras todo tu capital como un solo fondo.
                     </>
                   ) : (
                     <>
-                      <strong className="text-ink">Sobre Saldo de casa:</strong> calcula tu unidad usando solo el saldo disponible en la casa donde apuestas (ej. {primaryBookName || 'tu casa'}: {formatCurrency(primaryBookBalance)}). Ideal si separas presupuestos por casa.
+                      <strong className="text-ink">Sobre Saldo de casa:</strong> calcula tu unidad usando solo el saldo disponible en la casa donde apuestas (ej. {primaryBookName || 'tu casa'}: {formatCurrency(primaryBookBalance, false, sym)}). Ideal si separas presupuestos por casa.
                     </>
                   )}
                 </p>

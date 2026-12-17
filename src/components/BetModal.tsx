@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Gift,
   KeyRound,
   Loader2,
   MinusCircle,
@@ -198,6 +199,7 @@ export function BetModal({
   const [tag, setTag] = useState(initialBet?.tag ?? '');
   const [description, setDescription] = useState(initialBet?.description ?? '');
   const [legs, setLegs] = useState<BetLeg[]>(initialBet?.legs ?? []);
+  const [isFreebet, setIsFreebet] = useState(Boolean(initialBet?.isFreebet));
 
   // OCR / Vision state
   const [scanImageUrl, setScanImageUrl] = useState<string | null>(null);
@@ -285,6 +287,7 @@ export function BetModal({
     setPropTarget('');
     setDescription('');
     setLegs([]);
+    setIsFreebet(false);
     setShowOptional(false);
   }
 
@@ -474,7 +477,9 @@ export function BetModal({
   const parsedOppOdds = opponentOdds !== '' ? Number(opponentOdds) : null;
 
   const previewToWin = calcToWin(parsedAmount, parsedOdds);
-  const previewReturn = (Number.isFinite(parsedAmount) ? parsedAmount : 0) + previewToWin;
+  const previewReturn = isFreebet
+    ? previewToWin
+    : (Number.isFinite(parsedAmount) ? parsedAmount : 0) + previewToWin;
   const previewClv = calcCLV(parsedOdds, parsedClose);
   const previewHold = calcHold(parsedOdds, parsedOppOdds);
 
@@ -492,7 +497,7 @@ export function BetModal({
   const impliedProb = impliedProbability(parsedOdds);
   const kellyRec = calcKellyStake(activeBankroll, parsedOdds, Number(estWinProb), 0.25);
   const currentRiskPct =
-    activeBankroll > 0 && Number.isFinite(parsedAmount) && parsedAmount > 0
+    !isFreebet && activeBankroll > 0 && Number.isFinite(parsedAmount) && parsedAmount > 0
       ? (parsedAmount / activeBankroll) * 100
       : null;
   const isAboveRefUnit =
@@ -557,6 +562,7 @@ export function BetModal({
       tag: tag.trim(),
       description: finalDescription,
       legs: cleanLegs.length > 0 ? cleanLegs : undefined,
+      isFreebet: isFreebet || undefined,
     });
   }
 
@@ -979,19 +985,44 @@ export function BetModal({
         </button>
       )}
 
-      {/* Importe & Fecha — BetJournal pill cards */}
+      {/* Importe, Switch Freebet & Fecha — BetJournal pill cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="rounded-2xl bg-paper-2/70 border border-rule px-4 py-3 flex items-center justify-between gap-3">
-          <label className="text-xs font-semibold text-ink shrink-0">Importe ($)</label>
-          <input
-            type="number"
-            step="0.01"
-            min="0.01"
-            value={betAmount}
-            onChange={(e) => setBetAmount(e.target.value)}
-            className="bj-input num font-bold text-right w-32"
-            required
-          />
+        <div className="rounded-2xl bg-paper-2/70 border border-rule px-4 py-3 space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <label className="text-xs font-semibold text-ink shrink-0">
+              {isFreebet ? 'Monto Freebet' : 'Importe ($)'}
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              value={betAmount}
+              onChange={(e) => setBetAmount(e.target.value)}
+              className="bj-input num font-bold text-right w-32"
+              required
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-rule/60">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted">
+              <Gift className="w-3.5 h-3.5 text-accent-hi shrink-0" aria-hidden="true" />
+              <span>¿Es Freebet / Bono gratis?</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isFreebet}
+              onClick={() => setIsFreebet((v) => !v)}
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                isFreebet ? 'bg-accent' : 'bg-paper-3 border border-rule'
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                  isFreebet ? 'translate-x-4' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
         </div>
         <div className="rounded-2xl bg-paper-2/70 border border-rule px-4 py-3 flex items-center justify-between gap-3">
           <label className="text-xs font-semibold text-ink shrink-0">Fecha</label>
@@ -1004,6 +1035,12 @@ export function BetModal({
           />
         </div>
       </div>
+
+      {isFreebet && (
+        <div className="rounded-xl px-3.5 py-2.5 text-xs bg-accent-soft/45 border border-accent/35 text-ink-2">
+          <strong className="text-accent-hi">Modo Freebet activo:</strong> si ganas suma solo la ganancia neta (<strong>+{formatCurrency(previewToWin)}</strong>) y si pierdes o está pendiente no descuenta de tu saldo real.
+        </div>
+      )}
 
       {/* Subtle, calm bankroll context note (never scolding, never blocking) */}
       {activeBankroll > 0 && currentRiskPct != null && (

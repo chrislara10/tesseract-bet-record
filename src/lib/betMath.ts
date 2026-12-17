@@ -1,4 +1,4 @@
-import type { Bet, ComputedBet, RefData } from '../types/bet';
+import type { Bet, ComputedBet, CurrencyCode, RefData } from '../types/bet';
 
 /**
  * American odds to implied break-even probability (Excel AG/AH/AI formula).
@@ -104,8 +104,10 @@ export function computeBets(bets: Bet[], ref: RefData): ComputedBet[] {
   let runningBankroll = initialBankroll;
 
   return bets.map((bet, idx) => {
+    const isFreebet = Boolean(bet.isFreebet);
+    const effectiveRisk = isFreebet ? 0 : bet.betAmount;
     const toWin = calcToWin(bet.betAmount, bet.odds);
-    const potentialReturn = bet.betAmount + toWin;
+    const potentialReturn = isFreebet ? toWin : bet.betAmount + toWin;
     const betBE = impliedProbability(bet.odds);
     const opponentBE = impliedProbability(bet.opponentOdds);
     const closingBE = impliedProbability(bet.closingLine);
@@ -115,21 +117,21 @@ export function computeBets(bets: Bet[], ref: RefData): ComputedBet[] {
     let profit: number | null = null;
     if (bet.result === 'Push') profit = 0;
     else if (bet.result === 'Win') profit = toWin;
-    else if (bet.result === 'Loss') profit = -bet.betAmount;
+    else if (bet.result === 'Loss') profit = isFreebet ? 0 : -bet.betAmount;
 
-    const roi = profit != null && bet.betAmount > 0 ? profit / bet.betAmount : null;
+    const roi = profit != null && effectiveRisk > 0 ? profit / effectiveRisk : null;
 
     const startingBankroll = runningBankroll;
     const endingBankroll =
       bet.result === 'Pending'
-        ? startingBankroll - bet.betAmount
+        ? startingBankroll - effectiveRisk
         : startingBankroll + (profit ?? 0);
 
     cumProfit += profit ?? 0;
-    cumRisk += bet.betAmount;
+    cumRisk += effectiveRisk;
     runningBankroll = endingBankroll;
 
-    const pctOfBankroll = startingBankroll > 0 ? bet.betAmount / startingBankroll : null;
+    const pctOfBankroll = startingBankroll > 0 ? effectiveRisk / startingBankroll : null;
 
     const daysFromMax = maxDate && bet.betDate ? diffDays(maxDate, bet.betDate) : Infinity;
     const inLast7Days = daysFromMax >= 0 && daysFromMax <= 6;
@@ -161,11 +163,17 @@ export function computeBets(bets: Bet[], ref: RefData): ComputedBet[] {
   });
 }
 
+export function currencySymbolFor(code?: CurrencyCode | string | null): string {
+  if (code === 'EUR') return '€';
+  if (code === 'USD') return 'US$';
+  return '$';
+}
+
 function getActiveCurrencySymbol(): string {
   try {
     if (typeof localStorage !== 'undefined') {
       const code = localStorage.getItem('bettracker.currency');
-      if (code === 'EUR') return '€';
+      return currencySymbolFor(code);
     }
   } catch {
     // ignore storage errors in restricted contexts

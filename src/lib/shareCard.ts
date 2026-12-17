@@ -23,7 +23,21 @@ export interface BetShareInput {
   unitValue: number;
 }
 
-export type ShareCardInput = CalendarShareInput | BetShareInput;
+export interface StreakShareInput {
+  kind: 'streak';
+  winStreak: number;
+  streakProfit: number;
+  totalProfit: number;
+  wins: number;
+  losses: number;
+  roi: number | null;
+  recentWins: string[];
+  bankrollName: string;
+  unitValue: number;
+}
+
+export type ShareCardInput = CalendarShareInput | BetShareInput | StreakShareInput;
+export type ShareCardAspect = 'story' | 'post';
 
 export interface ShareCardMetric {
   label: string;
@@ -32,7 +46,7 @@ export interface ShareCardMetric {
 }
 
 export interface ShareCardModel {
-  kind: 'calendar' | 'bet';
+  kind: 'calendar' | 'bet' | 'streak';
   badge: string;
   headline: string;
   subline: string;
@@ -198,14 +212,78 @@ export function buildBetShareModel(
               ? truncateText(`${bet.player}${bet.propTarget ? ` — ${bet.propTarget}` : ''}`, 52)
               : `Ticket registrado en ${bet.sportsbook}`,
           ],
-    footerRight: hideMoney ? 'Modo privacidad' : 'vaultkeeper.bet',
+    footerRight: hideMoney ? 'Modo privacidad' : 'Control de Bankroll',
+  };
+}
+
+export function buildStreakShareModel(
+  input: StreakShareInput,
+  hideMoney: boolean,
+): ShareCardModel {
+  const hasStreak = input.winStreak >= 1;
+  const displayProfit = hasStreak ? input.streakProfit : input.totalProfit;
+  const tone: 'positive' | 'negative' | 'neutral' =
+    displayProfit > 0 ? 'positive' : displayProfit < 0 ? 'negative' : 'neutral';
+  const settled = input.wins + input.losses;
+  const winRate = settled > 0 ? input.wins / settled : null;
+
+  const heroValue = hideMoney
+    ? formatUnitsSigned(displayProfit, input.unitValue, input.roi)
+    : formatCurrency(displayProfit, true);
+
+  const details =
+    input.recentWins.length > 0
+      ? input.recentWins.slice(0, 3).map((item) => truncateText(item, 52))
+      : [
+          hideMoney
+            ? 'Seguimiento verificado en unidades · vaultkeeper.bet'
+            : 'Control real de Bankroll · vaultkeeper.bet',
+        ];
+
+  return {
+    kind: 'streak',
+    badge: hasStreak
+      ? `RACHA ACTIVA · ${truncateText(input.bankrollName.toUpperCase(), 18)}`
+      : `DESEMPEÑO · ${truncateText(input.bankrollName.toUpperCase(), 20)}`,
+    headline: hasStreak
+      ? `${input.winStreak} ${input.winStreak === 1 ? 'victoria seguida' : 'victorias seguidas'}`
+      : `Récord ${input.wins}G - ${input.losses}P`,
+    subline: `${settled} jugada(s) liquidadas · ${input.wins} ganadas / ${input.losses} perdidas`,
+    heroLabel: hasStreak
+      ? hideMoney
+        ? 'GANANCIA EN LA RACHA'
+        : 'BENEFICIO EN LA RACHA'
+      : hideMoney
+        ? 'RENDIMIENTO TOTAL (U)'
+        : 'BENEFICIO ACUMULADO',
+    heroValue,
+    heroTone: tone,
+    metrics: [
+      {
+        label: 'WIN RATE',
+        value: formatPct(winRate, 1),
+        tone: (winRate ?? 0) >= 0.524 ? 'positive' : 'neutral',
+      },
+      {
+        label: 'ROI TOTAL',
+        value: formatPct(input.roi, 1, true),
+        tone: (input.roi ?? 0) > 0 ? 'positive' : (input.roi ?? 0) < 0 ? 'negative' : 'neutral',
+      },
+      {
+        label: 'RÉCORD',
+        value: `${input.wins}G-${input.losses}P`,
+        tone: input.wins > input.losses ? 'positive' : input.wins < input.losses ? 'negative' : 'neutral',
+      },
+    ],
+    details,
+    footerRight: 'Lleva tu bankroll gratis',
   };
 }
 
 export function buildShareCardModel(input: ShareCardInput, hideMoney: boolean): ShareCardModel {
-  return input.kind === 'calendar'
-    ? buildCalendarShareModel(input, hideMoney)
-    : buildBetShareModel(input, hideMoney);
+  if (input.kind === 'calendar') return buildCalendarShareModel(input, hideMoney);
+  if (input.kind === 'streak') return buildStreakShareModel(input, hideMoney);
+  return buildBetShareModel(input, hideMoney);
 }
 
 function drawRoundedRect(
@@ -253,9 +331,13 @@ function wrapLines(
   return lines;
 }
 
-export function renderShareCardToCanvas(canvas: HTMLCanvasElement, model: ShareCardModel): void {
+export function renderShareCardToCanvas(
+  canvas: HTMLCanvasElement,
+  model: ShareCardModel,
+  aspect: ShareCardAspect = 'story',
+): void {
   const W = 1080;
-  const H = 1350;
+  const H = aspect === 'story' ? 1920 : 1350;
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
@@ -270,29 +352,33 @@ export function renderShareCardToCanvas(canvas: HTMLCanvasElement, model: ShareC
   ctx.fillRect(0, 0, W, H);
 
   // Ambient glows
-  const glow1 = ctx.createRadialGradient(180, 180, 10, 180, 180, 420);
-  glow1.addColorStop(0, 'rgba(0, 102, 255, 0.28)');
+  const glow1 = ctx.createRadialGradient(180, 220, 10, 180, 220, 480);
+  glow1.addColorStop(0, 'rgba(0, 102, 255, 0.30)');
   glow1.addColorStop(1, 'rgba(0, 102, 255, 0)');
   ctx.fillStyle = glow1;
   ctx.fillRect(0, 0, W, H);
 
-  const glow2 = ctx.createRadialGradient(900, 1140, 10, 900, 1140, 440);
-  glow2.addColorStop(0, 'rgba(101, 84, 192, 0.3)');
+  const glow2 = ctx.createRadialGradient(900, H - 220, 10, 900, H - 220, 500);
+  glow2.addColorStop(0, 'rgba(101, 84, 192, 0.32)');
   glow2.addColorStop(1, 'rgba(101, 84, 192, 0)');
   ctx.fillStyle = glow2;
   ctx.fillRect(0, 0, W, H);
 
+  const cardH = 1222;
+  const cardTop = aspect === 'story' ? Math.round((H - cardH) / 2) - 40 : 64;
+  const offset = cardTop - 64;
+
   // Outer Glass Card
-  drawRoundedRect(ctx, 64, 64, W - 128, H - 128, 44);
-  ctx.fillStyle = 'rgba(14, 27, 49, 0.88)';
+  drawRoundedRect(ctx, 64, cardTop, W - 128, cardH, 44);
+  ctx.fillStyle = 'rgba(14, 27, 49, 0.90)';
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
   ctx.stroke();
 
   // Brand Header
-  drawRoundedRect(ctx, 116, 118, 68, 68, 18);
-  const brandGrad = ctx.createLinearGradient(116, 118, 184, 186);
+  drawRoundedRect(ctx, 116, 118 + offset, 68, 68, 18);
+  const brandGrad = ctx.createLinearGradient(116, 118 + offset, 184, 186 + offset);
   brandGrad.addColorStop(0, '#0052cc');
   brandGrad.addColorStop(1, '#6554c0');
   ctx.fillStyle = brandGrad;
@@ -301,33 +387,33 @@ export function renderShareCardToCanvas(canvas: HTMLCanvasElement, model: ShareC
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 28px "Space Grotesk", Inter, system-ui, sans-serif';
   ctx.textBaseline = 'middle';
-  ctx.fillText('VK', 130, 153);
+  ctx.fillText('VK', 130, 153 + offset);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 34px "Space Grotesk", Inter, system-ui, sans-serif';
-  ctx.fillText('VaultKeeper', 204, 144);
+  ctx.fillText('VaultKeeper', 204, 144 + offset);
   ctx.fillStyle = '#a3b3c9';
   ctx.font = '500 21px Inter, system-ui, sans-serif';
-  ctx.fillText('Diario privado de apuestas y bankroll', 204, 178);
+  ctx.fillText('Diario privado de apuestas y bankroll', 204, 178 + offset);
 
   // Category pill
   ctx.font = '700 22px "Space Mono", monospace';
   const badgeText = model.badge;
   const badgeWidth = Math.min(W - 232, ctx.measureText(badgeText).width + 44);
-  drawRoundedRect(ctx, 116, 224, badgeWidth, 46, 23);
+  drawRoundedRect(ctx, 116, 224 + offset, badgeWidth, 46, 23);
   ctx.fillStyle = 'rgba(0, 102, 255, 0.22)';
   ctx.fill();
   ctx.strokeStyle = 'rgba(76, 154, 255, 0.5)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.fillStyle = '#4c9aff';
-  ctx.fillText(badgeText, 138, 248);
+  ctx.fillText(badgeText, 138, 248 + offset);
 
   // Headline & subline
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 54px "Space Grotesk", Inter, system-ui, sans-serif';
   const titleLines = wrapLines(ctx, model.headline, W - 232, 2);
-  let yCursor = 328;
+  let yCursor = 328 + offset;
   for (const line of titleLines) {
     ctx.fillText(line, 116, yCursor);
     yCursor += 64;
@@ -405,21 +491,39 @@ export function renderShareCardToCanvas(canvas: HTMLCanvasElement, model: ShareC
     detailY += 44;
   }
 
-  // Footer
+  // Footer inside Glass Card
+  const cardBottom = cardTop + cardH;
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
   ctx.beginPath();
-  ctx.moveTo(116, H - 158);
-  ctx.lineTo(W - 116, H - 158);
+  ctx.moveTo(116, cardBottom - 94);
+  ctx.lineTo(W - 116, cardBottom - 94);
   ctx.stroke();
 
   ctx.fillStyle = '#4c9aff';
   ctx.font = '700 28px "Space Mono", monospace';
-  ctx.fillText('vaultkeeper.bet', 116, H - 112);
+  ctx.fillText('vaultkeeper.bet', 116, cardBottom - 48);
 
   ctx.fillStyle = '#8a9bb5';
   ctx.font = '500 22px Inter, system-ui, sans-serif';
   const rightW = ctx.measureText(model.footerRight).width;
-  ctx.fillText(model.footerRight, W - 116 - rightW, H - 112);
+  ctx.fillText(model.footerRight, W - 116 - rightW, cardBottom - 48);
+
+  // Extra viral CTA banner at the bottom of 9:16 Story format
+  if (aspect === 'story') {
+    const pillY = cardBottom + 54;
+    const ctaText = 'Escanea tus tickets gratis en vaultkeeper.bet';
+    ctx.font = '600 24px Inter, system-ui, sans-serif';
+    const ctaW = ctx.measureText(ctaText).width + 72;
+    const ctaX = Math.round((W - ctaW) / 2);
+    drawRoundedRect(ctx, ctaX, pillY, ctaW, 64, 32);
+    ctx.fillStyle = 'rgba(0, 82, 204, 0.30)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(76, 154, 255, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(ctaText, ctaX + 36, pillY + 33);
+  }
 }
 
 export async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {

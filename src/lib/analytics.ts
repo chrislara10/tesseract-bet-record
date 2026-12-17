@@ -77,7 +77,7 @@ export function aggregateBucket(label: string, bets: ComputedBet[]): Performance
     else if (b.result === 'Push') pushes++;
     else pending++;
 
-    risk += b.betAmount;
+    risk += b.isFreebet ? 0 : b.betAmount;
     if (b.profit != null) profit += b.profit;
     if (b.clv != null) {
       clvSum += b.clv;
@@ -204,7 +204,7 @@ export function buildBankrollBySportsbook(
       .reduce((s, t) => s + Math.max(0, Number(t.amount) || 0), 0);
     const settledProfit = sbBets.reduce((s, b) => s + (b.profit ?? 0), 0);
     const pendingRisk = sbBets
-      .filter((b) => b.result === 'Pending')
+      .filter((b) => b.result === 'Pending' && !b.isFreebet)
       .reduce((s, b) => s + b.betAmount, 0);
     const currentBalance =
       sb.startingBalance + deposits + bonuses - withdrawals + settledProfit - pendingRisk;
@@ -290,7 +290,7 @@ export function buildBankrollTrend(
         .reduce((s, t) => s + txSignedDelta(t), 0);
       const profit = upTo.reduce((s, b) => s + (b.profit ?? 0), 0);
       const pending = upTo
-        .filter((b) => b.result === 'Pending')
+        .filter((b) => b.result === 'Pending' && !b.isFreebet)
         .reduce((s, b) => s + b.betAmount, 0);
       const val = start + txDelta + profit - pending;
       bySportsbook[book] = Number(val.toFixed(2));
@@ -313,10 +313,10 @@ export function buildBankrollTrend(
 
 export function computeMetric(bets: ComputedBet[], metric: MetricKey): number {
   if (bets.length === 0) return 0;
-  if (metric === 'Risk') return bets.reduce((s, b) => s + b.betAmount, 0);
+  if (metric === 'Risk') return bets.reduce((s, b) => s + (b.isFreebet ? 0 : b.betAmount), 0);
   if (metric === 'Profit') return bets.reduce((s, b) => s + (b.profit ?? 0), 0);
   if (metric === 'ROI') {
-    const risk = bets.reduce((s, b) => s + b.betAmount, 0);
+    const risk = bets.reduce((s, b) => s + (b.isFreebet ? 0 : b.betAmount), 0);
     const profit = bets.reduce((s, b) => s + (b.profit ?? 0), 0);
     return risk > 0 ? (profit / risk) * 100 : 0;
   }

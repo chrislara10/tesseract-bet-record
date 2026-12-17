@@ -217,7 +217,16 @@ export function BetLogView({
           <DetailRow label="Casa de apuestas" value={selectedBet.sportsbook} />
           <DetailRow
             label="Tipo / Categoría"
-            value={`${selectedBet.betType} · ${selectedBet.betCategory}`}
+            value={
+              <span className="inline-flex items-center gap-1.5">
+                <span>{`${selectedBet.betType} · ${selectedBet.betCategory}`}</span>
+                {selectedBet.isFreebet && (
+                  <span className="px-2 py-0.5 rounded-pill bg-accent-soft text-accent-hi text-[10px] font-bold">
+                    FREEBET
+                  </span>
+                )}
+              </span>
+            }
           />
           <DetailRow
             label="Cuota (Odds)"
@@ -686,6 +695,11 @@ function BetTimelineRow({
           <span className="px-2 py-0.5 rounded-pill bg-paper-2 border border-rule text-muted">
             {bet.betType}
           </span>
+          {bet.isFreebet && (
+            <span className="px-2 py-0.5 rounded-pill bg-accent-soft text-accent-hi font-bold">
+              Freebet
+            </span>
+          )}
           {bet.legs && bet.legs.length > 1 && (
             <span className="px-2 py-0.5 rounded-pill bg-accent-soft text-accent font-semibold">
               {bet.legs.length} selecciones

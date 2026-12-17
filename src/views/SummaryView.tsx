@@ -30,8 +30,8 @@ import {
   getLatestBetDate,
   txSignedDelta,
 } from '../lib/analytics';
-import { formatCurrency, formatPct } from '../lib/betMath';
-import type { CalendarShareInput } from '../lib/shareCard';
+import { formatCurrency, formatOdds, formatPct, getCurrentWinStreak } from '../lib/betMath';
+import type { CalendarShareInput, StreakShareInput } from '../lib/shareCard';
 import {
   TOOLTIP_STYLE,
   FilterSelect,
@@ -47,6 +47,7 @@ interface SummaryViewProps {
   onOpenScan?: () => void;
   onAddBet?: () => void;
   onShareCalendar?: (input: Omit<CalendarShareInput, 'bankrollName' | 'unitValue'>) => void;
+  onShareStreak?: (input: Omit<StreakShareInput, 'bankrollName' | 'unitValue'>) => void;
 }
 
 const TIME_FRAMES: { value: TimeFrame; label: string }[] = [
@@ -86,6 +87,7 @@ export function SummaryView({
   onOpenScan,
   onAddBet,
   onShareCalendar,
+  onShareStreak,
 }: SummaryViewProps) {
   const [league, setLeague] = useState('*');
   const [timeFrame, setTimeFrame] = useState<TimeFrame>('All_Time');
@@ -273,6 +275,24 @@ export function SummaryView({
   }
 
   const netProfit = summary.total.profit;
+  const streakSnapshot = useMemo(() => {
+    const winStreak = getCurrentWinStreak(bets);
+    let streakProfit = 0;
+    const recentWins: string[] = [];
+    for (let i = bets.length - 1; i >= 0; i--) {
+      const b = bets[i];
+      if (b.result === 'Pending' || b.result === 'Push') continue;
+      if (b.result === 'Win') {
+        streakProfit += b.profit ?? 0;
+        if (recentWins.length < 3) {
+          recentWins.push(`${b.team || `${b.league} ${b.betType}`} (${formatOdds(b.odds)})`);
+        }
+      } else {
+        break;
+      }
+    }
+    return { winStreak, streakProfit, recentWins };
+  }, [bets]);
   const chartData = leagueMatrix.rows.map((r) => ({
     league: r.league,
     profit: Number(r.overall.all.toFixed(2)),
@@ -306,7 +326,7 @@ export function SummaryView({
         </div>
       )}
 
-      {/* Top Filters + Quick Scan */}
+      {/* Top Filters + Share Streak + Quick Scan */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <FilterSelect label="Liga" value={league} onChange={setLeague} options={leagueOptions} />
@@ -317,12 +337,40 @@ export function SummaryView({
             options={TIME_FRAMES}
           />
         </div>
-        {onOpenScan && (
-          <button type="button" onClick={onOpenScan} className="bj-btn-primary">
-            <Camera className="w-4 h-4" aria-hidden="true" />
-            <span>Escanear boleto</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onShareStreak && (summary.total.wins + summary.total.losses > 0) && (
+            <button
+              type="button"
+              onClick={() =>
+                onShareStreak({
+                  kind: 'streak',
+                  winStreak: streakSnapshot.winStreak,
+                  streakProfit: streakSnapshot.streakProfit,
+                  totalProfit: summary.total.profit,
+                  wins: summary.total.wins,
+                  losses: summary.total.losses,
+                  roi: summary.total.roi,
+                  recentWins: streakSnapshot.recentWins,
+                })
+              }
+              className="bj-btn-secondary text-xs"
+              title="Generar tarjeta de racha / desempeño para Instagram Stories o WhatsApp"
+            >
+              <Share2 className="w-3.5 h-3.5 text-accent-hi" aria-hidden="true" />
+              <span>
+                {streakSnapshot.winStreak >= 2
+                  ? `Compartir racha (${streakSnapshot.winStreak}W)`
+                  : 'Compartir desempeño'}
+              </span>
+            </button>
+          )}
+          {onOpenScan && (
+            <button type="button" onClick={onOpenScan} className="bj-btn-primary">
+              <Camera className="w-4 h-4" aria-hidden="true" />
+              <span>Escanear boleto</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* BetJournal 2-Column Hero: Left Balance + 3-Tab Ganancia/Calendar | Right Destacados + KPIs */}

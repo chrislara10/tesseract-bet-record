@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ComputedBet } from '../../types/bet';
-import { buildBetShareModel, buildCalendarShareModel, truncateText } from '../shareCard';
+import {
+  buildBetShareModel,
+  buildCalendarShareModel,
+  buildStreakShareModel,
+  truncateText,
+} from '../shareCard';
 
 const sampleBet: ComputedBet = {
   id: 'b1',
@@ -76,5 +81,30 @@ describe('shareCard', () => {
     expect(betModel.heroValue).toBe('+$1,300.00');
     expect(betModel.headline.length).toBeLessThanOrEqual(46);
     expect(truncateText('A'.repeat(60), 20)).toHaveLength(20);
+  });
+
+  it('builds a viral Streak share card in both privacy (units) and currency modes', () => {
+    const streakInput = {
+      kind: 'streak' as const,
+      winStreak: 4,
+      streakProfit: 800,
+      totalProfit: 1400,
+      wins: 12,
+      losses: 5,
+      roi: 0.215,
+      recentWins: ['Lakers -4.5 (-110)', 'Arsenal ML (+125)', 'Chiefs Over 47.5 (-110)'],
+      bankrollName: 'Principal',
+      unitValue: 200,
+    };
+
+    const priv = buildStreakShareModel(streakInput, true);
+    expect(priv.headline).toContain('4 victorias seguidas');
+    expect(priv.heroValue).toBe('+4.00u');
+    expect(JSON.stringify(priv)).not.toContain('$');
+    expect(priv.metrics[2].value).toBe('12G-5P');
+
+    const cash = buildStreakShareModel(streakInput, false);
+    expect(cash.heroValue).toBe('+$800.00');
+    expect(cash.details).toHaveLength(3);
   });
 });

@@ -4,6 +4,7 @@ import {
   buildShareCardModel,
   canvasToPngBlob,
   renderShareCardToCanvas,
+  type ShareCardAspect,
   type ShareCardInput,
 } from '../lib/shareCard';
 import { trackEvent } from '../lib/telemetry';
@@ -16,6 +17,7 @@ interface ShareCardModalProps {
 
 export function ShareCardModal({ input, onClose, onNotify }: ShareCardModalProps) {
   const [hideMoney, setHideMoney] = useState(true);
+  const [aspect, setAspect] = useState<ShareCardAspect>('story');
   const [exporting, setExporting] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -23,9 +25,9 @@ export function ShareCardModal({ input, onClose, onNotify }: ShareCardModalProps
 
   useEffect(() => {
     if (canvasRef.current) {
-      renderShareCardToCanvas(canvasRef.current, model);
+      renderShareCardToCanvas(canvasRef.current, model, aspect);
     }
-  }, [model]);
+  }, [model, aspect]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -42,8 +44,10 @@ export function ShareCardModal({ input, onClose, onNotify }: ShareCardModalProps
       const blob = await canvasToPngBlob(canvasRef.current);
       const fileName =
         input.kind === 'calendar'
-          ? `vaultkeeper-${input.year}-${input.monthLabel}.png`
-          : `vaultkeeper-pick-${input.bet.betDate}.png`;
+          ? `vaultkeeper-${input.year}-${input.monthLabel}-${aspect}.png`
+          : input.kind === 'streak'
+            ? `vaultkeeper-racha-${input.winStreak}W-${aspect}.png`
+            : `vaultkeeper-pick-${input.bet.betDate}-${aspect}.png`;
       const file = new File([blob], fileName, { type: 'image/png' });
 
       if (
@@ -120,6 +124,27 @@ export function ShareCardModal({ input, onClose, onNotify }: ShareCardModalProps
         </div>
 
         <div className="p-5 space-y-4">
+          <div className="grid grid-cols-2 bg-paper-2 p-1 rounded-pill border border-rule text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setAspect('story')}
+              className={`py-1.5 rounded-pill transition-colors cursor-pointer ${
+                aspect === 'story' ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-ink'
+              }`}
+            >
+              Historia 9:16 (IG / WhatsApp)
+            </button>
+            <button
+              type="button"
+              onClick={() => setAspect('post')}
+              className={`py-1.5 rounded-pill transition-colors cursor-pointer ${
+                aspect === 'post' ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-ink'
+              }`}
+            >
+              Tarjeta 4:5 (Chat / Feed)
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => setHideMoney((v) => !v)}

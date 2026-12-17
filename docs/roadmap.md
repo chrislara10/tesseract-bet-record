@@ -8,9 +8,9 @@
 - [ ] Desplegar en Firebase Spark (`FIREBASE_SETUP.md`) y validar 2 semanas con grupo de amigos reales.
 
 ## Fase 2: Endurecimiento antes de abrir al público
-- [ ] **Code-splitting en Vite (`manualChunks`):** separar `firebase`, `xlsx`, `recharts` y `tesseract.js` para reducir el bundle inicial (< 500 kB por chunk).
-- [ ] **Proxy seguro para IA Visión:** mover `scanBetSlipWithGemini` a **Firebase AI Logic** o una Cloud Function autenticada para no pedir API Key al usuario final y aplicar límite diario de escaneos por plan.
-- [ ] **Onboarding guiado (30s):** banco inicial por casa, moneda (`MXN` / `USD` / `EUR`) y meta mensual opcional.
+- [x] **Code-splitting en Vite (`manualChunks` + `React.lazy` + `import()` dinámico):** separar `firebase-auth`, `firebase-firestore`, `xlsx`, `recharts`, `tesseract.js`, `@google/genai` y vistas/modales diferidos (`index.js` bajó a ~115 kB / 33 kB gzip).
+- [x] **Onboarding guiado + Moneda + Freebets + Tarjetas virales:** selector `MXN / USD / EUR` sincronizado en nube, switch `Freebet` (SNR) y tarjetas compartibles 9:16 / 4:5 de racha, pick y resumen mensual con `vaultkeeper.bet`.
+- [ ] **Proxy seguro para IA Visión + Monetización Stripe (Firebase Blaze):** desplegar Cloud Functions (`scanBetSlip`, `createCheckoutSession`, `stripeWebhook`) y configurar `VITE_FUNCTIONS_URL`.
 
 ## Fase 3: Monetización (Freemium → Pro)
 - **Plan Gratis:** registro manual ilimitado, 8 pestañas analíticas, 5–10 escaneos IA/mes, 1 bankroll.

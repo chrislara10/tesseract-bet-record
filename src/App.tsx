@@ -24,6 +24,7 @@ import type {
   BankrollTransaction,
   Bet,
   BetResult,
+  CurrencyCode,
   RefData,
   SportsbookRef,
   UserPlan,
@@ -34,11 +35,13 @@ import { trackEvent } from './lib/telemetry';
 import { buildBankrollBySportsbook } from './lib/analytics';
 import {
   getBankrollPrefs,
+  getCurrency,
   getSeedState,
   hasCustomLocalState,
   loadState,
   saveBankrollPrefs,
   saveState,
+  setCurrency,
   setPreferredSportsbook,
 } from './lib/storage';
 import {
@@ -68,9 +71,13 @@ import { InfoModal, type InfoModalTab } from './components/InfoModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { PaywallModal, type PaywallReason } from './components/PaywallModal';
 import { ConfirmDialog } from './components/ui';
-import { SummaryView } from './views/SummaryView';
-import { BetLogView } from './views/BetLogView';
 
+const SummaryView = lazy(() =>
+  import('./views/SummaryView').then((m) => ({ default: m.SummaryView })),
+);
+const BetLogView = lazy(() =>
+  import('./views/BetLogView').then((m) => ({ default: m.BetLogView })),
+);
 const BetModal = lazy(() =>
   import('./components/BetModal').then((m) => ({ default: m.BetModal })),
 );
@@ -278,6 +285,7 @@ export default function App() {
       }));
       if (ref.bankrollPrefs) saveBankrollPrefs(ref.bankrollPrefs);
       if (ref.preferredSportsbook) setPreferredSportsbook(ref.preferredSportsbook);
+      if (ref.currency) setCurrency(ref.currency);
       if (!existsInCloud || ref.onboarded === false) {
         setShowOnboarding(true);
       }
@@ -693,10 +701,12 @@ export default function App() {
     bankrollName: string;
     sportsbooks: SportsbookRef[];
     prefs: BankrollPrefs;
+    currency: CurrencyCode;
   }) {
     const firstBook = payload.sportsbooks[0]?.name ?? '';
     if (firstBook) setPreferredSportsbook(firstBook);
     saveBankrollPrefs(payload.prefs);
+    setCurrency(payload.currency);
     const existingBankrolls = state.ref.bankrolls ?? [];
     const targetId = activeBankroll?.id ?? 'default';
     const nextBankrolls: BankrollProfile[] =
@@ -724,6 +734,7 @@ export default function App() {
       onboarded: true,
       preferredSportsbook: firstBook || undefined,
       bankrollPrefs: payload.prefs,
+      currency: payload.currency,
     };
     setState((prev) => ({ ...prev, ref: nextRef }));
     if (cloudActive && user) {
@@ -1433,6 +1444,13 @@ export default function App() {
                   unitValue: activeUnitValue,
                 })
               }
+              onShareStreak={(st) =>
+                setShareInput({
+                  ...st,
+                  bankrollName: activeBankroll.name,
+                  unitValue: activeUnitValue,
+                })
+              }
             />
           )}
           {activeTab === 'betlog' && (
@@ -1588,6 +1606,7 @@ export default function App() {
           initialBankrollName={activeBankroll.name}
           initialSportsbooks={activeRef.sportsbooks}
           initialPrefs={state.ref.bankrollPrefs ?? getBankrollPrefs()}
+          initialCurrency={state.ref.currency ?? getCurrency()}
           onComplete={handleOnboardingComplete}
           onClose={() => setShowOnboarding(false)}
           onSkipDemo={() => {
