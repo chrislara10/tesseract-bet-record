@@ -30,6 +30,8 @@ import {
   impliedProbability,
 } from '../lib/betMath';
 import {
+  canonicalizeLeague,
+  canonicalizeSportsbook,
   formatLegsSummary,
   MEXICO_SPORTSBOOKS,
   parseBetSlipText,
@@ -209,6 +211,7 @@ export function BetModal({
   const [scanEngine, setScanEngine] = useState<'gemini' | 'tesseract' | null>(null);
   const [scanResult, setScanResult] = useState<ParsedBetSlip | null>(null);
   const [scanError, setScanError] = useState('');
+  const [scanFallbackNotice, setScanFallbackNotice] = useState('');
   const [geminiKey, setGeminiKeyState] = useState(() => getGeminiApiKey());
   const [showKeyInput, setShowKeyInput] = useState(false);
   const [keyDraft, setKeyDraft] = useState(() => getGeminiApiKey());
@@ -293,9 +296,11 @@ export function BetModal({
 
   function applyParsedToForm(parsed: ParsedBetSlip) {
     resetFormForNewScan();
-    if (parsed.sportsbook) setSportsbook(parsed.sportsbook);
-    if (parsed.league) setLeague(parsed.league);
-    if (parsed.team) setTeam(parsed.team);
+    const resolvedBook = canonicalizeSportsbook(parsed.sportsbook, refData);
+    const resolvedLeague = canonicalizeLeague(parsed.league, refData);
+    if (resolvedBook) setSportsbook(resolvedBook);
+    if (resolvedLeague) setLeague(resolvedLeague);
+    if (parsed.team) setTeam(parsed.team.slice(0, 100));
     if (parsed.betType) setBetType(parsed.betType);
     if (parsed.betCategory) setBetCategory(parsed.betCategory);
     if (parsed.betAmount != null) setBetAmount(String(parsed.betAmount));
@@ -353,6 +358,7 @@ export function BetModal({
     const seq = ++scanSeqRef.current;
     setError('');
     setScanError('');
+    setScanFallbackNotice('');
     setScanResult(null);
     setScanning(true);
     setScanProgress(12);
@@ -367,6 +373,7 @@ export function BetModal({
 
     const activeKey = (overrideKey ?? geminiKey).trim();
     const useCloudProxy = Boolean(isCloudAiProxyConfigured && auth?.currentUser && !forceLocal);
+    let aiFallbackTriggered = false;
 
     if (useCloudProxy) {
       setScanEngine('gemini');
@@ -391,15 +398,13 @@ export function BetModal({
           });
           return;
         }
-        const msg = err instanceof Error ? err.message : 'Error en servidor IA';
-        trackEvent('ticket_scanned', { engine: 'proxy', status: 'error' });
-        setScanError(`Error en IA Visión: ${msg}`);
-        setScanning(false);
-        return;
+        // Automatic zero-cost fallback to local Tesseract OCR without consuming AI scan quota!
+        trackEvent('ticket_scanned', { engine: 'proxy', status: 'fallback_tesseract' });
+        aiFallbackTriggered = true;
       }
     }
 
-    if (activeKey && !forceLocal) {
+    if (activeKey && !forceLocal && !useCloudProxy) {
       setScanEngine('gemini');
       try {
         setScanProgress(45);
@@ -412,13 +417,10 @@ export function BetModal({
         setScanProgress(100);
         setScanning(false);
         return;
-      } catch (err) {
+      } catch {
         if (seq !== scanSeqRef.current) return;
-        const msg = err instanceof Error ? err.message : 'Error desconocido con Gemini';
-        trackEvent('ticket_scanned', { engine: 'byok', status: 'error' });
-        setScanError(`Error en Gemini 4 Vision: ${msg}`);
-        setScanning(false);
-        return;
+        trackEvent('ticket_scanned', { engine: 'byok', status: 'fallback_tesseract' });
+        aiFallbackTriggered = true;
       }
     }
 
@@ -443,7 +445,13 @@ export function BetModal({
       const parsed = parseBetSlipText(res.data.text || '', refData);
       setScanResult(parsed);
       applyParsedToForm(parsed);
-      onTicketScanned?.();
+      if (aiFallbackTriggered) {
+        setScanFallbackNotice(
+          'IA Visión tuvo alta demanda temporal — leímos tu cupón gratis con OCR local sin descontar de tu cuota.',
+        );
+      } else if (!forceLocal) {
+        onTicketScanned?.();
+      }
       trackEvent('ticket_scanned', { engine: 'tesseract', status: 'success' });
       setScanProgress(100);
     } catch {
@@ -1435,13 +1443,7 @@ export function BetModal({
 
                   <button
                     type="button"
-                    onClick={() => {
-                      if (!canScanTicket(userPlan, aiScansUsed)) {
-                        onPaywallRequired?.('ai_scans');
-                        return;
-                      }
-                      imageInputRef.current?.click();
-                    }}
+                    onClick={() => imageInputRef.current?.click()}
                     className="bj-btn-primary"
                   >
                     <Camera className="w-4 h-4" aria-hidden="true" />
@@ -1567,18 +1569,18 @@ export function BetModal({
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (!canScanTicket(userPlan, aiScansUsed)) {
-                          onPaywallRequired?.('ai_scans');
-                          return;
-                        }
-                        imageInputRef.current?.click();
-                      }}
+                      onClick={() => imageInputRef.current?.click()}
                       className="text-xs font-semibold text-accent hover:text-accent-hi shrink-0 cursor-pointer"
                     >
                       Cambiar imagen
                     </button>
                   </div>
+
+                  {scanFallbackNotice && !scanError && (
+                    <div className="text-xs px-3.5 py-2.5 rounded-xl bg-accent-soft/45 border border-accent/35 text-ink-2">
+                      {scanFallbackNotice}
+                    </div>
+                  )}
 
                   {scanError && (
                     <div className="text-xs px-3.5 py-2.5 rounded-xl bg-error-soft text-error space-y-2">

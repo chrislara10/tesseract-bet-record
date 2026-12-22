@@ -55,21 +55,21 @@ export function getCurrentMonthKey(): string {
  */
 function sanitizeBetForFirestore(bet: Bet): Record<string, unknown> {
   const out: Record<string, unknown> = {
-    id: bet.id,
-    betDate: bet.betDate,
-    sportsbook: bet.sportsbook,
-    league: bet.league,
-    betType: bet.betType,
-    team: bet.team ?? '',
+    id: bet.id.slice(0, 128),
+    betDate: bet.betDate.slice(0, 20),
+    sportsbook: bet.sportsbook.slice(0, 60),
+    league: bet.league.slice(0, 40),
+    betType: bet.betType.slice(0, 40),
+    team: (bet.team ?? '').slice(0, 100),
     betAmount: bet.betAmount,
     odds: bet.odds,
     result: bet.result,
-    gameState: bet.gameState || 'Pregame',
-    betCategory: bet.betCategory || 'Straight',
+    gameState: (bet.gameState || 'Pregame').slice(0, 40),
+    betCategory: (bet.betCategory || 'Straight').slice(0, 40),
     updatedAt: serverTimestamp(),
   };
 
-  if (bet.bankrollId) out.bankrollId = bet.bankrollId;
+  if (bet.bankrollId) out.bankrollId = bet.bankrollId.slice(0, 60);
   if (bet.opponentOdds !== undefined) out.opponentOdds = bet.opponentOdds;
   if (bet.spread !== undefined) out.spread = bet.spread;
   if (bet.total !== undefined) out.total = bet.total;
@@ -77,13 +77,13 @@ function sanitizeBetForFirestore(bet: Bet): Record<string, unknown> {
   if (bet.closingLine !== undefined) out.closingLine = bet.closingLine;
   if (bet.closingTotal !== undefined) out.closingTotal = bet.closingTotal;
   if (bet.closingSpread !== undefined) out.closingSpread = bet.closingSpread;
-  if (bet.opponent) out.opponent = bet.opponent;
-  if (bet.gameDate) out.gameDate = bet.gameDate;
-  if (bet.player) out.player = bet.player;
-  if (bet.propTarget) out.propTarget = bet.propTarget;
-  if (bet.tag) out.tag = bet.tag;
-  if (bet.description) out.description = bet.description;
-  if (bet.legs && bet.legs.length > 0) out.legs = bet.legs;
+  if (bet.opponent) out.opponent = bet.opponent.slice(0, 100);
+  if (bet.gameDate) out.gameDate = bet.gameDate.slice(0, 20);
+  if (bet.player) out.player = bet.player.slice(0, 100);
+  if (bet.propTarget) out.propTarget = bet.propTarget.slice(0, 100);
+  if (bet.tag) out.tag = bet.tag.slice(0, 60);
+  if (bet.description) out.description = bet.description.slice(0, 2000);
+  if (bet.legs && bet.legs.length > 0) out.legs = bet.legs.slice(0, 25);
   if (typeof bet.isFreebet === 'boolean') out.isFreebet = bet.isFreebet;
 
   return out;

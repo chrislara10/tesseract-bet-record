@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Gift, Plus, Trash2 } from 'lucide-react';
 import {
   Area,
@@ -73,6 +73,15 @@ export function BankrollTrendedView({
   const [selectedBooks, setSelectedBooks] = useState<string[]>(() =>
     refData.sportsbooks.map((s) => s.name),
   );
+
+  // Auto-select any newly added sportsbook (e.g. after scanning a ticket from a new house)
+  useEffect(() => {
+    const names = refData.sportsbooks.map((s) => s.name);
+    setSelectedBooks((prev) => {
+      const missing = names.filter((n) => !prev.includes(n));
+      return missing.length > 0 ? [...prev, ...missing] : prev;
+    });
+  }, [refData.sportsbooks]);
 
   // Cashflow form state
   const [txType, setTxType] = useState<TransactionType>('deposit');

@@ -28,7 +28,7 @@ const SLIP_JSON_SCHEMA = {
     league: {
       type: 'string',
       description:
-        'League inferred from teams, players, or sport icons (NBA, NFL, MLB, NHL, Soccer, NCAAB, NCAAF, UFC, Tennis).',
+        'League inferred from teams, players, or sport icons (NBA, NFL, MLB, NHL, Soccer, NCAAM, NCAAF, UFC, Tennis). Use NCAAM for college basketball.',
     },
     betType: {
       type: 'string',
@@ -93,6 +93,11 @@ const SLIP_JSON_SCHEMA = {
   required: ['betCategory', 'isSgp', 'result', 'legs'],
 };
 const GEMINI_MODEL = 'gemini-4-hydrogen';
+const GEMINI_FALLBACK_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+] as const;
 const MAX_IMAGE_BASE64_CHARS = 11_000_000; // ~8 MB binary image
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/png',
@@ -155,7 +160,7 @@ async function requireUid(authHeader?: string): Promise<string | null> {
  * and unlimited access for VaultKeeper PRO users. Keeps GEMINI_API_KEY off the browser.
  */
 export const scanBetSlip = onRequest(
-  { cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY], maxInstances: 20 },
+  { cors: ALLOWED_ORIGINS, secrets: [GEMINI_API_KEY], maxInstances: 20, timeoutSeconds: 90 },
   async (req, res) => {
     if (req.method !== 'POST') {
       res.status(405).json({ error: 'Method not allowed' });
@@ -229,35 +234,77 @@ export const scanBetSlip = onRequest(
     }
 
     try {
-      const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY.value() });
+      const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY.value().trim() });
       const leaguesHint = sanitizeLeaguesHint(leagues);
+      const currentYear = new Date().getUTCFullYear();
       const prompt = [
-        'You are an expert sports betting slip parser. Analyze this bet slip screenshot and return ONLY valid JSON matching the schema.',
+        'You are an expert sports betting slip parser for Mexican, LATAM, and US sportsbooks (PlayDoIt, Caliente, Novibet, Bet365, Betano, Stake, Codere, DraftKings, FanDuel).',
+        'Analyze this bet slip screenshot and return ONLY valid JSON matching the schema.',
         'Rules:',
-        '1. Read visual status icons: green checkmark = Win, red X = Loss, gray/void = Push, open/clock/no icon = Pending.',
-        '2. Read sport ball icons (basketball = NBA, football = NFL, baseball = MLB, soccer ball = Soccer) to determine `league`.',
-        '3. If the ticket has 2 or more selections ("Apuesta Combinada", "Acumulador", "Parlay", "Creador de Apuestas", "Same Game Parlay"), put EVERY unique selection into `legs[]` with its exact decimal line, matchup, leg odds, and leg status. Do NOT repeat or duplicate any leg.',
-        '4. If it is a single straight bet, set `legs` to an empty array `[]`.',
-        '5. Top-level `odds` MUST be the overall ticket American odds (e.g. +205 -> 205, -111 -> -111). Convert decimal odds to American integers.',
-        '6. `betAmount` MUST be the stake/wager risked ("Importe", "Apuesta", "Stake"), NOT the payout ("Ganadoras", "Pago potencial").',
+        '1. Overall `result`: GANADO / GANADORAS / green checkmark = "Win"; PERDIDO / PERDEDOR / PERDEDORA / red X = "Loss"; ANULADO / NULA / gray minus icon / payout equals stake = "Push"; open / clock / "Ganancia potencial" = "Pending". Ignore "PA" (Pago Anticipado) badges when the header says PERDIDO.',
+        '2. `league`: infer from teams, players, or sport icons (NBA, NFL, MLB, NHL, Soccer, NCAAM, NCAAF, UFC, Tennis). Use "NCAAM" for college men\'s basketball.',
+        '3. Comma decimals: convert Spanish comma decimals to standard dot numbers ("Menos de 4,5" -> total: 4.5, overUnder: "Under"; "DEN Broncos (-6,5)" -> spread: -6.5; "(-11,0)" -> spread: -11).',
+        '4. Multi-leg tickets ("Parlay", "SGP", "Apuesta Combinada", "Acumulador", "Creador de Apuestas"): put EVERY unique selection into `legs[]` with its matchup (without trailing game scores like "35:14" or "4:3"), selection, leg odds, and leg status, and set `betCategory` to "Parlay" (including for SGPs!). Do NOT repeat or duplicate any leg.',
+        '5. Single straight bets: set `legs` to an empty array `[]`, and set `team` to the picked team (or full matchup on game Totals).',
+        '6. Top-level `odds`: MUST be the overall ticket American odds (e.g. PlayDoIt bottom "Momios +193" -> 193, "Momios -101" -> -101, "Momios +1230" -> 1230), NOT a single leg\'s odds. Convert decimal odds to American integers.',
+        '7. `betAmount`: MUST be the stake/wager risked ("Apuesta total", "Importe", "Importe del retiro de fondo", "Stake"), NEVER "Ganancia Total" or "Ganadoras".',
+        `8. \`betDate\`: use the ticket placement date (e.g. footer timestamp next to "ID:") in YYYY-MM-DD. If only DD/MM is shown without year, use year ${currentYear}.`,
         `Known leagues in this tracker: ${leaguesHint}.`,
       ].join('\n');
 
-      const interaction = await ai.interactions.create({
-        model: GEMINI_MODEL,
-        store: false,
-        input: [
-          { type: 'text', text: prompt },
-          { type: 'image', data: imageBase64, mime_type: safeMimeType },
-        ],
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: SLIP_JSON_SCHEMA,
-        },
-      });
+      const modelsToTry = [GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS];
+      let rawOutputText = '';
+      let lastModelErr: unknown = null;
 
-      res.status(200).json({ rawText: interaction.output_text || '{}' });
+      for (const candidateModel of modelsToTry) {
+        try {
+          const interaction = await ai.interactions.create(
+            {
+              model: candidateModel,
+              store: false,
+              generation_config: {
+                thinking_level: 'low',
+              },
+              input: [
+                { type: 'text', text: prompt },
+                { type: 'image', data: imageBase64, mime_type: safeMimeType },
+              ],
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: SLIP_JSON_SCHEMA,
+              },
+            },
+            {
+              timeout_ms: 16_000,
+              retries: { strategy: 'none' },
+            },
+          );
+          rawOutputText = (interaction.output_text || '').trim();
+          if (rawOutputText) break;
+        } catch (modelErr) {
+          lastModelErr = modelErr;
+          const status =
+            (modelErr as { status?: number; statusCode?: number })?.status ??
+            (modelErr as { statusCode?: number })?.statusCode;
+          const msg = modelErr instanceof Error ? modelErr.message : String(modelErr);
+          const isTransient =
+            status === 429 ||
+            status === 500 ||
+            status === 502 ||
+            status === 503 ||
+            status === 504 ||
+            /503|429|timeout|high demand|service_unavailable|aborted/i.test(msg);
+          console.warn(`scanBetSlip model ${candidateModel} failed (transient=${isTransient}):`, msg);
+          if (!isTransient) throw modelErr;
+        }
+      }
+
+      if (!rawOutputText) {
+        throw lastModelErr ?? new Error('Empty response from Gemini Vision models');
+      }
+
+      res.status(200).json({ rawText: rawOutputText });
     } catch (err) {
       console.error('scanBetSlip Gemini error:', err);
       if (reserved) {

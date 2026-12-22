@@ -335,3 +335,280 @@ describe('ocrParser — sportsbook bet slip extraction', () => {
     expect(parsed.team).toBe('Manchester City · Real Zaragoza');
   });
 });
+
+describe('ocrParser — REAL Tesseract outputs across all 15 PlayDoIt settled tickets', () => {
+  it('#1 parses PlayDoIt 2-leg NHL Props Parlay (1+ Puntos @ +193, $15.00, Loss)', () => {
+    const raw =
+      '1+ -140\nPuntos - Jackson Blake (CAR) (incl.\nprérroga)\n\nCAR Hurricanes @ COL Avalanche 4:3\n18/12 - 20:00\n\n1+ -140\nPuntos - Bo Horvat (NYI) (incl. prérroga)\nNY Islanders @ VGS Golden Knights 3:2\n18/12 - 21:00\n\nMomios +193\nApuesta total $15.00\nGanancia Total\n\n18/12 + 18:18 ID: 5797309042 &\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Parlay');
+    expect(parsed.isSgp).toBe(false);
+    expect(parsed.betType).toBe('Prop');
+    expect(parsed.league).toBe('NHL');
+    expect(parsed.odds).toBe(193);
+    expect(parsed.betAmount).toBe(15);
+    expect(parsed.result).toBe('Loss');
+    expect(parsed.betDate).toBe('2026-12-18');
+    expect(parsed.legs).toHaveLength(2);
+    expect(parsed.legs[0]).toMatchObject({
+      matchup: 'CAR Hurricanes @ COL Avalanche',
+      odds: -140,
+    });
+    expect(parsed.legs[0].selection).toContain('Jackson Blake');
+    expect(parsed.legs[1]).toMatchObject({
+      matchup: 'NY Islanders @ VGS Golden Knights',
+      odds: -140,
+    });
+    expect(parsed.legs[1].selection).toContain('Bo Horvat');
+  });
+
+  it('#2 parses PlayDoIt Straight Soccer Corners (Menos de 4,5 @ +105, $25.00, Loss, wrapped matchup)', () => {
+    const raw =
+      'Menos de 4,5 +105\n1* mitad - Total Tiros de Esquina\nVancouver vs. New England 1:0\nWhitecaps Revolution\n\n18/12 + 20:00\n\nMomios +105\nApuesta total $25.00\nGanancia Total\n\n18/12 + 20:11 ID: 5797606997 ©\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Straight');
+    expect(parsed.legs).toHaveLength(0);
+    expect(parsed.betType).toBe('Total');
+    expect(parsed.overUnder).toBe('Under');
+    expect(parsed.total).toBe(4.5);
+    expect(parsed.league).toBe('Soccer');
+    expect(parsed.team).toBe('Vancouver Whitecaps vs. New England Revolution');
+    expect(parsed.odds).toBe(105);
+    expect(parsed.betAmount).toBe(25);
+    expect(parsed.result).toBe('Loss');
+    expect(parsed.betDate).toBe('2026-12-18');
+  });
+
+  it('#3 parses PlayDoIt Straight J-League Corners (Menos de 3,5 @ +137, $50.00, Loss, wrapped matchup)', () => {
+    const raw =
+      'Menos de 3,5 +137\n1* mitad - Total Tiros de Esquina\n\nJEF United Ichihara vs. Cerezo 1:0\nChiba Osaka\n\n18/12 + 22:00\n\nMomios +137\nApuesta total $50.00\nGanancia Total\n\n18/12 - 22:17 ID: 5797905620 ©\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Straight');
+    expect(parsed.legs).toHaveLength(0);
+    expect(parsed.betType).toBe('Total');
+    expect(parsed.overUnder).toBe('Under');
+    expect(parsed.total).toBe(3.5);
+    expect(parsed.league).toBe('Soccer');
+    expect(parsed.team).toBe('JEF United Ichihara Chiba vs. Cerezo Osaka');
+    expect(parsed.odds).toBe(137);
+    expect(parsed.betAmount).toBe(50);
+    expect(parsed.result).toBe('Loss');
+    expect(parsed.betDate).toBe('2026-12-18');
+  });
+
+  it('#4 parses PlayDoIt 2-leg European Soccer Parlay (AS Roma + Barcelona @ -101, $15.00, Loss)', () => {
+    const raw =
+      'Mas de 15,5 -145\nAS Roma Remates Totales\n\nAS Roma vs. Juventus 0:3\n19/12 » 13:45\n\nMás de2,5 @ -567\nTotal\n\nBarcelona vs. Real Sociedad 3:0\n19/12 - 14:00\n\nMomios -101\nApuesta total $15.00\nGanancia Total\n\n19/12 - 08:44 ID: 5799706826 ©\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Parlay');
+    expect(parsed.isSgp).toBe(false);
+    expect(parsed.league).toBe('Soccer');
+    expect(parsed.odds).toBe(-101);
+    expect(parsed.betAmount).toBe(15);
+    expect(parsed.result).toBe('Loss');
+    expect(parsed.betDate).toBe('2026-12-19');
+    expect(parsed.legs).toHaveLength(2);
+    expect(parsed.legs[0]).toMatchObject({ matchup: 'AS Roma vs. Juventus', odds: -145 });
+    expect(parsed.legs[1]).toMatchObject({ matchup: 'Barcelona vs. Real Sociedad', odds: -567 });
+    expect(parsed.team).toBe('AS Roma · Barcelona');
+  });
+
+  it('#5 parses PlayDoIt Straight NFL Total WIN (Más de 43,5 @ -105, $10.00, Ganancia Total $19.52)', () => {
+    const raw =
+      'Más de 43,5 Q -105\nTotales (incl. prórroga)\n\nNY Jets @ ARZ Cardinals 35:14\n20/12 - 15:05\n\nMomios -105\nApuesta total $10.00\nGanancia Total $19.52\n20/12 + 13:19 ID: 5806581786 ©\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Straight');
+    expect(parsed.legs).toHaveLength(0);
+    expect(parsed.betType).toBe('Total');
+    expect(parsed.overUnder).toBe('Over');
+    expect(parsed.total).toBe(43.5);
+    expect(parsed.league).toBe('NFL');
+    expect(parsed.odds).toBe(-105);
+    expect(parsed.betAmount).toBe(10);
+    expect(parsed.result).toBe('Win');
+    expect(parsed.betDate).toBe('2026-12-20');
+  });
+
+  it('#6 parses PlayDoIt Straight NFL Spread (DEN Broncos (-6,5) @ -115, $10.00, Loss)', () => {
+    const raw =
+      'DEN Broncos (-6,5) -115\nHándicap (incl. prórroga)\n\nDEN Broncos @ LV Raiders 31:30\n20/12 + 15:25\n\nMomios -115\nApuesta total $10.00\nGanancia Total\n\n20/12 + 13:19 ID: 5806581787 ©\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Straight');
+    expect(parsed.legs).toHaveLength(0);
+    expect(parsed.betType).toBe('Spread');
+    expect(parsed.spread).toBe(-6.5);
+    expect(parsed.league).toBe('NFL');
+    expect(parsed.team).toBe('Denver Broncos');
+    expect(parsed.odds).toBe(-115);
+    expect(parsed.betAmount).toBe(10);
+    expect(parsed.result).toBe('Loss');
+    expect(parsed.betDate).toBe('2026-12-20');
+  });
+
+  it('#7 parses PlayDoIt 4-leg NFL Parlay (with € misread for @, Momios +1230, $10.00, Loss)', () => {
+    const raw =
+      'Más de 43.5 @ -105\nTotales (incl. prórroga)\n\nNY Jets @ ARZ Cardinals 35:14\n20/12 + 15:05\n\nDEN Broncos (-6,5) -115\nHándicap (incl. prórroga)\n\nDEN Broncos @ LV Raiders 31:30\n20/12 + 15:25\n\nMenos de 51,5 -110\nTotales (incl. prórroga)\n\nDAL Cowboys € LA Rams 23:30\n20/12 + 15:25\n\nDET Lions (+3.5) @ -110\nHándicap (incl. prórroga)\n\nDET Lions @ MIN Vikings 27:24\n20/12 + 19:20\n\nMomios +1230\nApuesta total $10.00\nGanancia Total\n\n20/12 + 13:19 ID: 5806581790 ©\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Parlay');
+    expect(parsed.isSgp).toBe(false);
+    expect(parsed.league).toBe('NFL');
+    expect(parsed.odds).toBe(1230);
+    expect(parsed.betAmount).toBe(10);
+    expect(parsed.result).toBe('Loss');
+    expect(parsed.betDate).toBe('2026-12-20');
+    expect(parsed.legs).toHaveLength(4);
+    expect(parsed.legs[0]).toMatchObject({ matchup: 'NY Jets @ ARZ Cardinals', odds: -105 });
+    expect(parsed.legs[1]).toMatchObject({ matchup: 'DEN Broncos @ LV Raiders', odds: -115 });
+    expect(parsed.legs[2]).toMatchObject({ matchup: 'DAL Cowboys @ LA Rams', odds: -110 });
+    expect(parsed.legs[3]).toMatchObject({ matchup: 'DET Lions @ MIN Vikings', odds: -110 });
+    expect(parsed.team).toBe('NY Jets · DEN Broncos · DAL Cowboys +1');
+  });
+
+  it('#8 parses PlayDoIt Straight A-League Corners (Menos de 4,5 @ -125, $60.00, Loss)', () => {
+    const raw =
+      'Menos de 4,5 -125\n1* mitad - Total Tiros de Esquina\nWellington Phoenix vs. Auckland FC 1:3\n18/12 « 22:00\n\nMomios -125\nApuesta total $60.00\nGanancia Total\n\n18/12 - 22:03 ID: 5797876141 &\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Straight');
+    expect(parsed.legs).toHaveLength(0);
+    expect(parsed.betType).toBe('Total');
+    expect(parsed.overUnder).toBe('Under');
+    expect(parsed.total).toBe(4.5);
+    expect(parsed.league).toBe('Soccer');
+    expect(parsed.team).toBe('Wellington Phoenix vs. Auckland FC');
+    expect(parsed.odds).toBe(-125);
+    expect(parsed.betAmount).toBe(60);
+    expect(parsed.result).toBe('Loss');
+    expect(parsed.betDate).toBe('2026-12-18');
+  });
+
+  it('#9 parses PlayDoIt Straight NCAAM Spread PUSH / ANULADO (St. Johns (-11,0) @ -115, $15.00 refunded)', () => {
+    const raw =
+      "Depaul Blue Demons @ St. John's\n\nSt. John's Red Storm (-11,0) @ -115\nHándicap (incl. prórroga)\n\nDepaul Blue E St. John's Red 61:72\nDemons Storm\n\n19/12 + 19:30\n\nMomios -115\nApuesta total $15.00\nGanancia Total $15.00\n19/12 + 11:47 ID: 5800898152 &\n";
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Straight');
+    expect(parsed.legs).toHaveLength(0);
+    expect(parsed.betType).toBe('Spread');
+    expect(parsed.spread).toBe(-11);
+    expect(parsed.league).toBe('NCAAM');
+    expect(parsed.team).toBe('St. Johns Red Storm Mens Basketball');
+    expect(parsed.odds).toBe(-115);
+    expect(parsed.betAmount).toBe(15);
+    expect(parsed.result).toBe('Push');
+    expect(parsed.betDate).toBe('2026-12-19');
+  });
+
+  it('#10 parses PlayDoIt Straight EPL Moneyline WIN (Liverpool @ -120, $15.00, Ganancia Total $27.60)', () => {
+    const raw =
+      'Liverpool @ -120\nResultado Final (Tiempo Regular)\nLiverpool vs. Tottenham 2:1\n19/12 - 11:30\n\nMomios -120\nApuesta total $15.00\nGanancia Total $27.60\n19/12 - 11:48 ID: 5800903514 &\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Straight');
+    expect(parsed.legs).toHaveLength(0);
+    expect(parsed.betType).toBe('Moneyline');
+    expect(parsed.league).toBe('Soccer');
+    expect(parsed.team).toBe('Liverpool');
+    expect(parsed.odds).toBe(-120);
+    expect(parsed.betAmount).toBe(15);
+    expect(parsed.result).toBe('Win');
+    expect(parsed.betDate).toBe('2026-12-19');
+  });
+
+  it('#11 parses PlayDoIt 4-leg NFL SGP (CHI Bears @ BUF Bills, Momios +230, $15.00, Loss)', () => {
+    const raw =
+      '3 +230\nCHI Bears @ BUF Bills 28:34\ne Anotador de touchdown en cualquier\n\nmomento (incl. prérroga)\n\nJosh Allen (BUF)\n\nMás De 0,5\n\nYardas por tierra del jugador (incl.\n\nprórroga)\n\nJames Cook (BUF) Más De ©\n\n79,5\n\nYardas de recepción del jugador (incl.\n\nprórroga)\n\nRome Odunze (CHI) Más e\n\nDe 39,5\n\nYardas de recepción del jugador (incl.\n\nprórroga)\n\nLuther Burden (CHI) Más e\n\nDe 29,5\n19/12 + 19:20\nMomios +230\nApuesta total $15.00\nGanancia Total\n19/12 - 17:37 ID: 5802444334 &\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Parlay');
+    expect(parsed.isSgp).toBe(true);
+    expect(parsed.betType).toBe('Prop');
+    expect(parsed.league).toBe('NFL');
+    expect(parsed.odds).toBe(230);
+    expect(parsed.betAmount).toBe(15);
+    expect(parsed.result).toBe('Loss');
+    expect(parsed.betDate).toBe('2026-12-19');
+    expect(parsed.legs).toHaveLength(4);
+    expect(parsed.legs.every((l) => l.matchup === 'CHI Bears @ BUF Bills')).toBe(true);
+    expect(parsed.legs[0].selection).toContain('Josh Allen');
+    expect(parsed.legs[1].selection).toContain('James Cook');
+    expect(parsed.legs[2].selection).toContain('Rome Odunze');
+    expect(parsed.legs[3].selection).toContain('Luther Burden');
+    expect(parsed.team).toBe('CHI Bears @ BUF Bills (SGP · 4 sel.)');
+  });
+
+  it('#12 parses PlayDoIt 2-leg NFL Moneyline Parlay (CIN Bengals + HOU Texans @ +173, $50.00, Loss)', () => {
+    const raw =
+      'CIN Bengals -176\nGanador (incl. prérroga)\n\nCIN Bengals @ CAR Panthers 20:45\n20/12 + 12:00\n\nHOU Texans -136\nGanador (incl. prórroga)\n\nJAX Jaguars @ HOU Texans 16:10\n20/12 - 12:00\n\nMomios +173\nApuesta total $50.00\nGanancia Total\n\n20/12 + 12:24 ID: 5806285653 ©\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Parlay');
+    expect(parsed.isSgp).toBe(false);
+    expect(parsed.betType).toBe('Moneyline');
+    expect(parsed.league).toBe('NFL');
+    expect(parsed.odds).toBe(173);
+    expect(parsed.betAmount).toBe(50);
+    expect(parsed.result).toBe('Loss');
+    expect(parsed.betDate).toBe('2026-12-20');
+    expect(parsed.legs).toHaveLength(2);
+    expect(parsed.legs[0]).toMatchObject({ matchup: 'CIN Bengals @ CAR Panthers', odds: -176 });
+    expect(parsed.legs[1]).toMatchObject({ matchup: 'JAX Jaguars @ HOU Texans', odds: -136 });
+  });
+
+  it('#13 parses PlayDoIt Straight NHL Moneyline (Utah Mammoth @ +105, $12.60, Loss, not opponent Oilers)', () => {
+    const raw =
+      'Utah Mammoth +105\nGanador (incl. prórroga y penaltis)\nUtah Mammoth @ EDM Oilers 2:3\n19/12 - 14:30\n\nMomios +105\nApuesta total $12.60\nGanancia Total\n\n19/12 + 14:25 ID: 5801776212 &\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Straight');
+    expect(parsed.legs).toHaveLength(0);
+    expect(parsed.betType).toBe('Moneyline');
+    expect(parsed.league).toBe('NHL');
+    expect(parsed.team).toBe('Utah Mammoth');
+    expect(parsed.odds).toBe(105);
+    expect(parsed.betAmount).toBe(12.6);
+    expect(parsed.result).toBe('Loss');
+    expect(parsed.betDate).toBe('2026-12-19');
+  });
+
+  it('#14 parses PlayDoIt 2-leg NFL Moneyline Parlay (with Q misread for @, Momios +208, $43.47, Loss)', () => {
+    const raw =
+      'IND Colts +107\nGanador (incl. prórroga)\n\nIND Colts Q TEN Titans 14:20\n20/12 + 12:00\n\nHOU Texans -205\nGanador (incl. prérroga)\n\nJAX Jaguars @ HOU Texans 16:10\n20/12 - 12:00\n\nMomios +208\nApuesta total $43.47\nGanancia Total\n\n20/12 - 10:40 ID: 5805624243 ©\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Parlay');
+    expect(parsed.isSgp).toBe(false);
+    expect(parsed.betType).toBe('Moneyline');
+    expect(parsed.league).toBe('NFL');
+    expect(parsed.odds).toBe(208);
+    expect(parsed.betAmount).toBe(43.47);
+    expect(parsed.result).toBe('Loss');
+    expect(parsed.betDate).toBe('2026-12-20');
+    expect(parsed.legs).toHaveLength(2);
+    expect(parsed.legs[0]).toMatchObject({ matchup: 'IND Colts @ TEN Titans', odds: 107 });
+    expect(parsed.legs[1]).toMatchObject({ matchup: 'JAX Jaguars @ HOU Texans', odds: -205 });
+  });
+
+  it('#15 parses PlayDoIt Straight NHL Moneyline (Utah Mammoth @ +100, $15.00, Loss)', () => {
+    const raw =
+      'Utah Mammoth +100\nGanador (incl. prórroga y penaltis)\nUtah Mammoth @ EDM Oilers 2:3\n19/12 - 14:30\n\nMomios +100\nApuesta total $15.00\nGanancia Total\n\n19/12 + 13:41 ID: 5801553667 O\n';
+    const parsed = parseBetSlipText(raw, seed.ref);
+    expect(parsed.sportsbook).toBe('PlayDoIt');
+    expect(parsed.betCategory).toBe('Straight');
+    expect(parsed.legs).toHaveLength(0);
+    expect(parsed.betType).toBe('Moneyline');
+    expect(parsed.league).toBe('NHL');
+    expect(parsed.team).toBe('Utah Mammoth');
+    expect(parsed.odds).toBe(100);
+    expect(parsed.betAmount).toBe(15);
+    expect(parsed.result).toBe('Loss');
+    expect(parsed.betDate).toBe('2026-12-19');
+  });
+});

@@ -377,25 +377,33 @@ export default function App() {
     setModalOpen(true);
   }
 
-  function handleSaveBet(bet: Bet) {
+  function handleSaveBet(rawBet: Bet) {
     let isNewBet = false;
     let nextRef: RefData | null = null;
+    let savedBet: Bet = rawBet;
     setState((prev) => {
+      const targetId = rawBet.bankrollId ?? activeBankroll.id;
+      const currentProfile = (prev.ref.bankrolls ?? []).find((b) => b.id === targetId);
+      const currentBooks = currentProfile?.sportsbooks ?? prev.ref.sportsbooks;
+      const existingBook = rawBet.sportsbook
+        ? currentBooks.find((s) => s.name.trim().toLowerCase() === rawBet.sportsbook.trim().toLowerCase())
+        : undefined;
+      const bet: Bet = existingBook
+        ? { ...rawBet, sportsbook: existingBook.name }
+        : rawBet;
+      savedBet = bet;
+
       const exists = prev.bets.some((b) => b.id === bet.id);
       isNewBet = !exists;
       const bets = exists
         ? prev.bets.map((b) => (b.id === bet.id ? bet : b))
         : [...prev.bets, bet];
 
-      const targetId = bet.bankrollId ?? activeBankroll.id;
       const tags =
         bet.tag && !prev.ref.tags.includes(bet.tag)
           ? [...prev.ref.tags, bet.tag]
           : prev.ref.tags;
-      const currentProfile = (prev.ref.bankrolls ?? []).find((b) => b.id === targetId);
-      const currentBooks = currentProfile?.sportsbooks ?? prev.ref.sportsbooks;
-      const hasBook =
-        !bet.sportsbook || currentBooks.some((s) => s.name === bet.sportsbook);
+      const hasBook = !bet.sportsbook || Boolean(existingBook);
       const updatedBooks = hasBook
         ? currentBooks
         : [...currentBooks, { name: bet.sportsbook, startingBalance: 0 }];
@@ -416,7 +424,7 @@ export default function App() {
 
     if (cloudActive && user) {
       runCloudSync(
-        saveUserBet(user.uid, bet),
+        saveUserBet(user.uid, savedBet),
         'No se pudo guardar la apuesta en la nube. Revisa tu conexión.',
       );
       if (nextRef) {
@@ -430,8 +438,8 @@ export default function App() {
     if (isNewBet) {
       trackEvent('bet_created', {
         mode: modalMode,
-        category: bet.betCategory,
-        legs: bet.legs?.length ?? 0,
+        category: savedBet.betCategory,
+        legs: savedBet.legs?.length ?? 0,
       });
     }
     setModalOpen(false);

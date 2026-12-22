@@ -177,13 +177,24 @@ export function buildBankrollBySportsbook(
   rows: SportsbookBalanceRow[];
 } {
   const startingTotal = getStartingBankroll(ref);
-  const refNames = new Set(ref.sportsbooks.map((s) => s.name));
-  const extraBooks = Array.from(
-    new Set([
-      ...bets.map((b) => b.sportsbook).filter((sb) => sb && !refNames.has(sb)),
-      ...transactions.map((t) => t.sportsbook).filter((sb) => sb && !refNames.has(sb)),
-    ]),
-  );
+  const canonicalByKey = new Map<string, string>();
+  for (const sb of ref.sportsbooks) {
+    const k = sb.name.trim().toLowerCase();
+    if (k && !canonicalByKey.has(k)) canonicalByKey.set(k, sb.name);
+  }
+  const extraBooks: string[] = [];
+  for (const rawName of [
+    ...bets.map((b) => b.sportsbook),
+    ...transactions.map((t) => t.sportsbook),
+  ]) {
+    const trimmed = (rawName || '').trim();
+    if (!trimmed) continue;
+    const k = trimmed.toLowerCase();
+    if (!canonicalByKey.has(k)) {
+      canonicalByKey.set(k, trimmed);
+      extraBooks.push(trimmed);
+    }
+  }
 
   const allBooks = [
     ...ref.sportsbooks,
@@ -191,8 +202,9 @@ export function buildBankrollBySportsbook(
   ];
 
   const rowsRaw = allBooks.map((sb) => {
-    const sbBets = bets.filter((b) => b.sportsbook === sb.name);
-    const sbTxs = transactions.filter((t) => t.sportsbook === sb.name);
+    const sbKey = sb.name.trim().toLowerCase();
+    const sbBets = bets.filter((b) => b.sportsbook.trim().toLowerCase() === sbKey);
+    const sbTxs = transactions.filter((t) => t.sportsbook.trim().toLowerCase() === sbKey);
     const deposits = sbTxs
       .filter((t) => t.type === 'deposit')
       .reduce((s, t) => s + Math.max(0, Number(t.amount) || 0), 0);
@@ -269,7 +281,9 @@ export function buildBankrollTrend(
     selectedBooks.length > 0 ? selectedBooks : ref.sportsbooks.map((s) => s.name);
 
   const startingMap = new Map<string, number>();
-  for (const sb of ref.sportsbooks) startingMap.set(sb.name, sb.startingBalance);
+  for (const sb of ref.sportsbooks) {
+    startingMap.set(sb.name.trim().toLowerCase(), sb.startingBalance);
+  }
 
   const stepDays = granularity === 'Days' ? 1 : 7;
   const dates: string[] = [];
@@ -283,10 +297,13 @@ export function buildBankrollTrend(
     let total = 0;
 
     for (const book of activeBooks) {
-      const start = startingMap.get(book) ?? 0;
-      const upTo = bets.filter((b) => b.sportsbook === book && b.betDate <= d);
+      const bookKey = book.trim().toLowerCase();
+      const start = startingMap.get(bookKey) ?? 0;
+      const upTo = bets.filter(
+        (b) => b.sportsbook.trim().toLowerCase() === bookKey && b.betDate <= d,
+      );
       const txDelta = transactions
-        .filter((t) => t.sportsbook === book && t.date <= d)
+        .filter((t) => t.sportsbook.trim().toLowerCase() === bookKey && t.date <= d)
         .reduce((s, t) => s + txSignedDelta(t), 0);
       const profit = upTo.reduce((s, b) => s + (b.profit ?? 0), 0);
       const pending = upTo
