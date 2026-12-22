@@ -53,8 +53,8 @@ import {
   deleteUserBet,
   deleteUserBetsBatch,
   ensureUserProfile,
-  FREE_MAX_AI_SCANS_PER_MONTH,
   getFreeMaxBankrolls,
+  getFreeMaxScans,
   isAdminEmail,
   saveGlobalCatalog,
   saveUserBet,
@@ -151,7 +151,7 @@ export default function App() {
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [paywallState, setPaywallState] = useState<{
     reason: PaywallReason;
-    onFallbackLocalOcr?: () => void;
+    onSwitchToManual?: () => void;
   } | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabId>('summary');
@@ -179,6 +179,7 @@ export default function App() {
   const cloudActive = Boolean(isFirebaseConfigured && user && !demoMode);
   const isAdmin = isAdminEmail(user?.email) && Boolean(user?.emailVerified);
   const freeMaxBankrolls = getFreeMaxBankrolls(userCreatedAtMs);
+  const freeMaxScans = getFreeMaxScans(userCreatedAtMs);
   const scanUserKey = cloudActive && user ? user.uid : 'local';
   const aiScansUsed = Math.max(cloudAiScansUsed, localScansUsed);
 
@@ -445,6 +446,81 @@ export default function App() {
     setModalOpen(false);
     setEditingBet(null);
     notify(editingBet ? 'Apuesta actualizada' : 'Apuesta guardada');
+  }
+
+  function handleSaveBatchBets(rawBets: Bet[]) {
+    if (rawBets.length === 0) return;
+    let nextRef: RefData | null = null;
+    let normalizedBets: Bet[] = [];
+
+    setState((prev) => {
+      const targetId = activeBankroll.id;
+      const targetProfile = (prev.ref.bankrolls ?? []).find((b) => b.id === targetId);
+      let currentBooks = Array.isArray(targetProfile?.sportsbooks)
+        ? [...targetProfile.sportsbooks]
+        : [...prev.ref.sportsbooks];
+      let booksAdded = false;
+
+      normalizedBets = rawBets.map((rawBet) => {
+        const cleanBookName = rawBet.sportsbook.trim();
+        const existingBook = cleanBookName
+          ? currentBooks.find((s) => s.name.toLowerCase() === cleanBookName.toLowerCase())
+          : undefined;
+        if (existingBook) {
+          return { ...rawBet, sportsbook: existingBook.name };
+        }
+        if (cleanBookName) {
+          currentBooks = [...currentBooks, { name: cleanBookName, startingBalance: 0 }];
+          booksAdded = true;
+        }
+        return rawBet;
+      });
+
+      if (booksAdded) {
+        const nextBankrolls = (prev.ref.bankrolls ?? []).map((b) =>
+          b.id === targetId ? { ...b, sportsbooks: currentBooks } : b,
+        );
+        nextRef = {
+          ...prev.ref,
+          sportsbooks:
+            targetId === 'default' || !prev.ref.bankrolls?.length
+              ? currentBooks
+              : prev.ref.sportsbooks,
+          ...(prev.ref.bankrolls?.length ? { bankrolls: nextBankrolls } : {}),
+        };
+      }
+
+      return {
+        bets: [...prev.bets, ...normalizedBets],
+        ref: nextRef ?? prev.ref,
+      };
+    });
+
+    if (cloudActive && user && normalizedBets.length > 0) {
+      runCloudSync(
+        saveUserBetsBatch(user.uid, normalizedBets),
+        'No se pudo sincronizar el lote de apuestas en la nube.',
+      );
+      if (nextRef) {
+        runCloudSync(
+          saveUserRef(user.uid, nextRef),
+          'No se pudieron sincronizar tus ajustes en la nube.',
+        );
+      }
+    }
+
+    for (const b of normalizedBets) {
+      trackEvent('bet_created', {
+        mode: 'scan_batch',
+        category: b.betCategory,
+        legs: b.legs?.length ?? 0,
+      });
+    }
+    setModalOpen(false);
+    setEditingBet(null);
+    notify(
+      `${normalizedBets.length} ${normalizedBets.length === 1 ? 'apuesta guardada' : 'apuestas guardadas'} en tu Bankroll`,
+    );
   }
 
   function handleDeleteBet(id: string) {
@@ -1242,11 +1318,11 @@ export default function App() {
                         </div>
                       </div>
                       <div className="rounded-lg bg-paper-2/80 border border-rule px-2 py-1">
-                        <div className="text-muted">Escaneos IA/mes</div>
+                        <div className="text-muted">Escaneos/mes</div>
                         <div className="num font-bold text-ink">
                           {userPlan === 'pro'
                             ? `${aiScansUsed} · ∞`
-                            : `${aiScansUsed}/${FREE_MAX_AI_SCANS_PER_MONTH}`}
+                            : `${aiScansUsed}/${freeMaxScans}`}
                         </div>
                       </div>
                     </div>
@@ -1594,13 +1670,15 @@ export default function App() {
             winStreak={winStreak}
             userPlan={userPlan}
             aiScansUsed={aiScansUsed}
+            maxFreeScans={freeMaxScans}
             onTicketScanned={() =>
               setLocalScansUsed(incrementLocalMonthlyScanCount(scanUserKey))
             }
-            onPaywallRequired={(reason, onFallbackLocalOcr) =>
-              setPaywallState({ reason, onFallbackLocalOcr })
+            onPaywallRequired={(reason, onSwitchToManual) =>
+              setPaywallState({ reason, onSwitchToManual })
             }
             onSave={handleSaveBet}
+            onSaveBatch={handleSaveBatchBets}
             onClose={() => {
               setModalOpen(false);
               setEditingBet(null);
@@ -1628,10 +1706,11 @@ export default function App() {
         <PaywallModal
           reason={paywallState.reason}
           aiScansUsed={aiScansUsed}
+          maxFreeScans={freeMaxScans}
           bankrollCount={bankrolls.length}
           maxFreeBankrolls={freeMaxBankrolls}
           onClose={() => setPaywallState(null)}
-          onFallbackLocalOcr={paywallState.onFallbackLocalOcr}
+          onSwitchToManual={paywallState.onSwitchToManual}
         />
       )}
 

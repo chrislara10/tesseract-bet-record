@@ -16,7 +16,78 @@ const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
 const STRIPE_PRO_PRICE_ID = defineSecret('STRIPE_PRO_PRICE_ID');
 const STRIPE_PRO_ANNUAL_PRICE_ID = defineSecret('STRIPE_PRO_ANNUAL_PRICE_ID');
 
-const FREE_MAX_AI_SCANS_PER_MONTH = 10;
+const FREE_WELCOME_SCANS_PER_MONTH = 10;
+const FREE_RECURRING_SCANS_PER_MONTH = 3;
+const FREE_WELCOME_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const FREE_UNVERIFIED_TRIAL_SCANS = 2;
+const PRO_FAIR_USE_SCANS_PER_MONTH = 500;
+const BURST_WINDOW_MS = 15_000;
+const BURST_MAX_SCANS = 6;
+
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  '10minutemail.com',
+  '10minutemail.net',
+  'burnermail.io',
+  'dispostable.com',
+  'emailondeck.com',
+  'fakeinbox.com',
+  'fakemailgenerator.com',
+  'getairmail.com',
+  'getnada.com',
+  'grr.la',
+  'guerrillamail.biz',
+  'guerrillamail.com',
+  'guerrillamail.de',
+  'guerrillamail.info',
+  'guerrillamail.net',
+  'guerrillamail.org',
+  'guerrillamailblock.com',
+  'harakirimail.com',
+  'inboxbear.com',
+  'jetable.org',
+  'mailcatch.com',
+  'maildrop.cc',
+  'mailexpire.com',
+  'mailinator.com',
+  'mailnesia.com',
+  'mailnull.com',
+  'mailsac.com',
+  'mintemail.com',
+  'mohmal.com',
+  'mytemp.email',
+  'nada.email',
+  'pokemail.net',
+  'sharklasers.com',
+  'spam4.me',
+  'spamgourmet.com',
+  'temp-mail.io',
+  'temp-mail.org',
+  'tempail.com',
+  'tempmail.com',
+  'tempmail.net',
+  'tempmail.org',
+  'tempmailo.com',
+  'tempr.email',
+  'throwawaymail.com',
+  'trashmail.com',
+  'trashmail.net',
+  'yopmail.com',
+  'yopmail.fr',
+  'yopmail.net',
+]);
+
+function isDisposableEmail(email?: string | null): boolean {
+  if (!email || typeof email !== 'string') return false;
+  const atIdx = email.lastIndexOf('@');
+  if (atIdx < 0) return false;
+  const domain = email.slice(atIdx + 1).trim().toLowerCase();
+  if (!domain) return false;
+  if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) return true;
+  for (const blocked of DISPOSABLE_EMAIL_DOMAINS) {
+    if (domain.endsWith(`.${blocked}`)) return true;
+  }
+  return false;
+}
 const SLIP_JSON_SCHEMA = {
   type: 'object',
   properties: {
@@ -167,9 +238,19 @@ export const scanBetSlip = onRequest(
       return;
     }
 
-    const uid = await requireUid(req.headers.authorization);
-    if (!uid) {
-      res.status(401).json({ error: 'Debes iniciar sesión para usar IA Visión.' });
+    const decoded = await requireDecodedToken(req.headers.authorization);
+    if (!decoded) {
+      res.status(401).json({ error: 'Debes iniciar sesión para escanear boletos.' });
+      return;
+    }
+    const uid = decoded.uid;
+
+    if (isDisposableEmail(decoded.email)) {
+      res.status(403).json({
+        code: 'DISPOSABLE_EMAIL_NOT_ALLOWED',
+        error:
+          'Los correos temporales no están permitidos para usar el escáner. Inicia sesión con un correo real o con Google.',
+      });
       return;
     }
 
@@ -192,37 +273,129 @@ export const scanBetSlip = onRequest(
         ? mimeType.toLowerCase()
         : 'image/png';
 
-    const monthKey = new Date().toISOString().slice(0, 7);
+    const nowMs = Date.now();
+    const monthKey = new Date(nowMs).toISOString().slice(0, 7);
     const userRef = db.doc(`users/${uid}`);
     const usageRef = db.doc(`users/${uid}/usage/${monthKey}`);
 
-    // Atomically check & reserve monthly quota before invoking Gemini to prevent TOCTOU races.
-    let reserved = false;
+    // Fallback creation timestamp from Firebase Auth metadata in case users/{uid} hasn't written yet
+    let authCreatedAtMs: number | null = null;
     try {
-      const allowed = await db.runTransaction(async (tx) => {
+      const preUserSnap = await userRef.get();
+      const preTs = preUserSnap.data()?.createdAt as { toMillis?: () => number } | undefined;
+      if (!preTs || typeof preTs.toMillis !== 'function') {
+        const authUser = await authAdmin.getUser(uid);
+        const parsed = Date.parse(authUser.metadata.creationTime || '');
+        if (Number.isFinite(parsed)) authCreatedAtMs = parsed;
+      }
+    } catch {
+      // Non-fatal; transaction will default cleanly
+    }
+
+    const isEmailVerified =
+      decoded.email_verified === true ||
+      decoded.firebase?.sign_in_provider === 'google.com';
+
+    // Atomically check anti-abuse locks & reserve monthly quota before invoking Gemini.
+    let reserved = false;
+    type QuotaGateOutcome =
+      | { ok: true }
+      | {
+          ok: false;
+          status: number;
+          code:
+            | 'PAYWALL_REQUIRED'
+            | 'EMAIL_VERIFICATION_REQUIRED'
+            | 'RATE_LIMITED'
+            | 'FAIR_USE_LIMIT_REACHED';
+          error: string;
+        };
+
+    try {
+      const outcome = await db.runTransaction<QuotaGateOutcome>(async (tx) => {
         const [userSnap, usageSnap] = await Promise.all([tx.get(userRef), tx.get(usageRef)]);
         const isPro = userSnap.exists && userSnap.data()?.plan === 'pro';
-        const used = Number(usageSnap.data()?.aiScans ?? 0);
+        const usageData = usageSnap.data() ?? {};
+        const used = Number(usageData.aiScans ?? 0);
 
-        if (!isPro && used >= FREE_MAX_AI_SCANS_PER_MONTH) {
-          return false;
+        // Lock C: Sliding-window burst protection (allows PRO 5-ticket batch, blocks bot floods)
+        const prevWindowStart = Number(usageData.burstWindowStartMs ?? 0);
+        const prevBurstCount = Number(usageData.burstCount ?? 0);
+        const inSameWindow = prevWindowStart > 0 && nowMs - prevWindowStart < BURST_WINDOW_MS;
+        const nextBurstCount = inSameWindow ? prevBurstCount + 1 : 1;
+        const nextWindowStart = inSameWindow ? prevWindowStart : nowMs;
+
+        if (inSameWindow && prevBurstCount >= BURST_MAX_SCANS) {
+          return {
+            ok: false,
+            status: 429,
+            code: 'RATE_LIMITED',
+            error: 'Demasiados escaneos seguidos. Espera unos segundos e intenta de nuevo.',
+          };
+        }
+
+        if (isPro) {
+          if (used >= PRO_FAIR_USE_SCANS_PER_MONTH) {
+            return {
+              ok: false,
+              status: 429,
+              code: 'FAIR_USE_LIMIT_REACHED',
+              error: `Alcanzaste el tope mensual de uso justo PRO (${PRO_FAIR_USE_SCANS_PER_MONTH} boletos/mes). Contáctanos en soporte si necesitas ampliar tu cuenta.`,
+            };
+          }
+        } else {
+          const rawCreated = userSnap.data()?.createdAt as { toMillis?: () => number } | undefined;
+          const createdAtMs =
+            rawCreated && typeof rawCreated.toMillis === 'function'
+              ? rawCreated.toMillis()
+              : authCreatedAtMs;
+          const isWelcome =
+            createdAtMs == null ||
+            !Number.isFinite(createdAtMs) ||
+            nowMs - createdAtMs <= FREE_WELCOME_WINDOW_MS;
+          const freeLimit = isWelcome
+            ? FREE_WELCOME_SCANS_PER_MONTH
+            : FREE_RECURRING_SCANS_PER_MONTH;
+
+          if (used >= freeLimit) {
+            return {
+              ok: false,
+              status: 402,
+              code: 'PAYWALL_REQUIRED',
+              error: `Alcanzaste tu límite de ${freeLimit} escaneos gratis de este mes. Pasa a PRO para escaneos ilimitados o registra tu apuesta manualmente gratis.`,
+            };
+          }
+
+          // Lock B: Require verified email starting from the 3rd free scan
+          if (used >= FREE_UNVERIFIED_TRIAL_SCANS && !isEmailVerified) {
+            return {
+              ok: false,
+              status: 403,
+              code: 'EMAIL_VERIFICATION_REQUIRED',
+              error:
+                'Verifica tu correo electrónico para desbloquear el resto de tus escaneos gratis.',
+            };
+          }
         }
 
         tx.set(
           usageRef,
           {
             aiScans: FieldValue.increment(1),
+            burstWindowStartMs: nextWindowStart,
+            burstCount: nextBurstCount,
+            lastScanAtMs: nowMs,
             updatedAt: FieldValue.serverTimestamp(),
           },
           { merge: true },
         );
-        return true;
+        return { ok: true };
       });
 
-      if (!allowed) {
-        res.status(402).json({
-          code: 'PAYWALL_REQUIRED',
-          error: `Alcanzaste el límite de ${FREE_MAX_AI_SCANS_PER_MONTH} escaneos IA gratis este mes.`,
+      if (!outcome.ok) {
+        res.status(outcome.status).json({
+          code: outcome.code,
+          error: outcome.error,
         });
         return;
       }

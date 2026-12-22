@@ -1,24 +1,36 @@
 import type { UserPlan } from '../types/bet';
-import { FREE_MAX_AI_SCANS_PER_MONTH, getCurrentMonthKey } from './cloudStore';
+import {
+  FREE_WELCOME_SCANS_PER_MONTH,
+  PRO_FAIR_USE_SCANS_PER_MONTH,
+  getCurrentMonthKey,
+  getFreeMaxScans,
+} from './cloudStore';
 
 const LOCAL_SCANS_PREFIX = 'vaultkeeper.monthly_scans';
+
+export function getMaxFreeScansForUser(
+  createdAtMs?: number | null,
+  nowMs = Date.now(),
+): number {
+  return getFreeMaxScans(createdAtMs, nowMs);
+}
 
 export function canScanTicket(
   plan: UserPlan,
   scansUsed: number,
-  maxFree = FREE_MAX_AI_SCANS_PER_MONTH,
+  maxFree = FREE_WELCOME_SCANS_PER_MONTH,
 ): boolean {
-  if (plan === 'pro') return true;
   const safeUsed = Number.isFinite(scansUsed) && scansUsed > 0 ? Math.floor(scansUsed) : 0;
+  if (plan === 'pro') return safeUsed < PRO_FAIR_USE_SCANS_PER_MONTH;
   return safeUsed < maxFree;
 }
 
 export function getRemainingFreeScans(
   plan: UserPlan,
   scansUsed: number,
-  maxFree = FREE_MAX_AI_SCANS_PER_MONTH,
+  maxFree = FREE_WELCOME_SCANS_PER_MONTH,
 ): number | null {
-  if (plan === 'pro') return null; // unlimited
+  if (plan === 'pro') return null; // unlimited (subject to server fair-use cap)
   const safeUsed = Number.isFinite(scansUsed) && scansUsed > 0 ? Math.floor(scansUsed) : 0;
   return Math.max(0, maxFree - safeUsed);
 }

@@ -13,15 +13,16 @@ La app opera en dos modos transparentes desde `src/App.tsx`:
 - Validación de esquema con `hasOnly` y límites de rango/longitud tanto en `create` como en `update`.
 - Denegación por defecto (`match /{document=**} { allow read, write: if false; }`).
 
-## 2. Escáner híbrido de boletos (VLM + OCR local)
-Orquestado en `src/components/BetModal.tsx`:
-1. **Motor principal — Gemini 4 Vision (`src/lib/geminiScanner.ts`):**
-   - SDK `@google/genai`, método `ai.interactions.create`, modelo `gemini-4-hydrogen`, `store: false` (privacidad), `response_format` JSON con esquema estricto.
-   - Extrae íconos visuales (`✅` = `Win`, `❌` = `Loss`), balones de deporte para inferir `league`, decimales exactos, momio total del boleto (`odds`), importe (`betAmount`) y el arreglo completo `legs[]` para **Parlays** y **Same Game Parlays (SGP)**.
-   - Lee la API Key desde `localStorage` (`bettracker.gemini_api_key`) o `VITE_GEMINI_API_KEY`.
-2. **Respaldo automático — Tesseract.js (`src/lib/ocrParser.ts`):**
-   - Si no hay API Key o Gemini falla/agota cuota, cae automáticamente a `recognize(file, 'eng+spa')` en el navegador.
-   - Normaliza errores frecuentes de Tesseract en boletos MX (`0+186` / `0-294` por `@`, `©` entre equipos, `más de225` sin espacio, `CREADOR DE APUESTAS`, `Apuesta Combinada`).
+## 2. Escáner híbrido de boletos (VLM + Respaldo Local + Lote PRO)
+Orquestado en `src/components/BetModal.tsx` y `functions/src/index.ts` (`scanBetSlip`):
+1. **Motor principal — Gemini 4 Vision (`src/lib/geminiScanner.ts` + `scanBetSlip` Cloud Function):**
+   - SDK `@google/genai`, método `ai.interactions.create`, modelo primario `gemini-4-hydrogen` con cascada de alta disponibilidad en Free Tier (`gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`), `thinking_level: 'low'`, `store: false` (privacidad) y `response_format` JSON con esquema estricto.
+   - Extrae íconos visuales (`✅` = `Win`, `❌` = `Loss`), deportes (`league`), decimales con coma (`4,5`), momio total (`odds`), importe (`betAmount`) y todas las selecciones `legs[]` para **Parlays** y **Same Game Parlays (SGP)**.
+   - **Cuota unificada y candados anti-abuso en servidor (`users/{uid}/usage/{YYYY-MM}`):**
+     - **Plan Gratis:** `10` escaneos en los primeros 30 días desde `createdAt` y `3` escaneos/mes en meses siguientes (sin bypass de OCR local en `PaywallModal`; captura manual siempre gratis e ilimitada). Exige `email_verified === true` a partir del 3er escaneo y bloquea dominios de correo desechable.
+     - **Plan PRO:** escaneos ilimitados para uso humano con tope *Fair-Use* de `500`/mes, ventana anti-ráfaga (`6` escaneos / `15s`) y **Escaneo en Lote PRO (hasta 5 capturas simultáneas)**.
+2. **Respaldo invisible de alta disponibilidad — Tesseract.js (`src/lib/ocrParser.ts`):**
+   - Únicamente actúa como respaldo técnico cuando la API de Gemini presenta un error transitorio (`502`/`503`/`504`) o en modo desarrollo local sin nube (`isCloudAiProxyConfigured === false`), respetando siempre la misma cuota mensual de escaneos del usuario.
    - Protegido por pruebas de regresión en `src/lib/__tests__/ocrParser.test.ts` usando salidas reales de Tesseract.
 
 ## 3. Pipeline de analítica

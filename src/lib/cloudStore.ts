@@ -25,8 +25,31 @@ export const FREE_MAX_BANKROLLS_BETA = 2;
 export const FREE_MAX_BANKROLLS_STANDARD = 1;
 export const EARLY_ADOPTER_CUTOFF_MS = Date.parse('2027-01-01T00:00:00Z');
 export const FREE_MAX_BANKROLLS = FREE_MAX_BANKROLLS_BETA;
-export const FREE_MAX_AI_SCANS_PER_MONTH = 10;
+export const FREE_WELCOME_SCANS_PER_MONTH = 10;
+export const FREE_RECURRING_SCANS_PER_MONTH = 3;
+export const FREE_WELCOME_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+export const PRO_FAIR_USE_SCANS_PER_MONTH = 500;
+export const FREE_MAX_AI_SCANS_PER_MONTH = FREE_WELCOME_SCANS_PER_MONTH;
 export const ADMIN_EMAILS = ['chrislara0@gmail.com'] as const;
+
+export function isWelcomeScanPeriod(
+  createdAtMs?: number | null,
+  nowMs = Date.now(),
+): boolean {
+  if (typeof createdAtMs !== 'number' || !Number.isFinite(createdAtMs) || createdAtMs <= 0) {
+    return true;
+  }
+  return nowMs - createdAtMs <= FREE_WELCOME_WINDOW_MS;
+}
+
+export function getFreeMaxScans(
+  createdAtMs?: number | null,
+  nowMs = Date.now(),
+): number {
+  return isWelcomeScanPeriod(createdAtMs, nowMs)
+    ? FREE_WELCOME_SCANS_PER_MONTH
+    : FREE_RECURRING_SCANS_PER_MONTH;
+}
 
 export function isEarlyAdopterTimestamp(createdAtMs?: number | null): boolean {
   const refMs = typeof createdAtMs === 'number' && Number.isFinite(createdAtMs)

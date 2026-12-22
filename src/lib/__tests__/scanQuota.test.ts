@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_MAX_AI_SCANS_PER_MONTH } from '../cloudStore';
+import {
+  FREE_MAX_AI_SCANS_PER_MONTH,
+  FREE_RECURRING_SCANS_PER_MONTH,
+  FREE_WELCOME_SCANS_PER_MONTH,
+  PRO_FAIR_USE_SCANS_PER_MONTH,
+  getFreeMaxScans,
+} from '../cloudStore';
 import {
   canScanTicket,
   getLocalMonthlyScanCount,
+  getMaxFreeScansForUser,
   getRemainingFreeScans,
   incrementLocalMonthlyScanCount,
 } from '../scanQuota';
@@ -42,12 +49,37 @@ describe('scanQuota — non-PRO 10 ticket scans per month limit', () => {
     expect(getRemainingFreeScans('free', usedAfterTen)).toBe(0);
   });
 
-  it('allows PRO users unlimited ticket scans past 10', () => {
+  it('allows PRO users up to the 500/month Fair-Use cap and hides free counter', () => {
     expect(canScanTicket('pro', 0)).toBe(true);
     expect(canScanTicket('pro', 10)).toBe(true);
     expect(canScanTicket('pro', 11)).toBe(true);
     expect(canScanTicket('pro', 250)).toBe(true);
+    expect(canScanTicket('pro', PRO_FAIR_USE_SCANS_PER_MONTH - 1)).toBe(true);
+    expect(canScanTicket('pro', PRO_FAIR_USE_SCANS_PER_MONTH)).toBe(false);
     expect(getRemainingFreeScans('pro', 250)).toBeNull();
+  });
+
+  it('grants 10 welcome scans in the first 30 days (including end-of-month signups) and 3/month after 30 days', () => {
+    const dec30 = Date.parse('2026-12-30T22:00:00Z');
+    const jan02 = Date.parse('2027-01-02T12:00:00Z'); // 2.5 days after signup (new calendar month!)
+    const feb05 = Date.parse('2027-02-05T12:00:00Z'); // > 30 days after signup
+
+    expect(FREE_WELCOME_SCANS_PER_MONTH).toBe(10);
+    expect(FREE_RECURRING_SCANS_PER_MONTH).toBe(3);
+
+    // End-of-month signup still gets full 10 welcome scans on Jan 2
+    expect(getFreeMaxScans(dec30, jan02)).toBe(10);
+    expect(getMaxFreeScansForUser(dec30, jan02)).toBe(10);
+    expect(canScanTicket('free', 9, getMaxFreeScansForUser(dec30, jan02))).toBe(true);
+    expect(canScanTicket('free', 10, getMaxFreeScansForUser(dec30, jan02))).toBe(false);
+
+    // After 30 days, recurring free monthly limit drops to 3/month
+    const month2Limit = getMaxFreeScansForUser(dec30, feb05);
+    expect(month2Limit).toBe(3);
+    expect(canScanTicket('free', 2, month2Limit)).toBe(true);
+    expect(canScanTicket('free', 3, month2Limit)).toBe(false);
+    expect(getRemainingFreeScans('free', 2, month2Limit)).toBe(1);
+    expect(getRemainingFreeScans('free', 3, month2Limit)).toBe(0);
   });
 
   it('resets the monthly free scan counter on a new month and isolates users', () => {

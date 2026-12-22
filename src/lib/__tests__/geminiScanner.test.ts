@@ -2,9 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import seedData from '../../data/seedData.json';
 import type { AppState, RefData } from '../../types/bet';
 import {
+  DisposableEmailError,
+  EmailVerificationRequiredError,
   normalizeGeminiResponse,
   PaywallRequiredError,
   scanBetSlipViaProxy,
+  ScanRateLimitError,
 } from '../geminiScanner';
 
 const seed = seedData as AppState;
@@ -57,6 +60,61 @@ describe('geminiScanner — proxy error resilience & response normalization', ()
     await expect(scanBetSlipViaProxy(dummyFile, 'fake-token', userRef)).rejects.toBeInstanceOf(
       PaywallRequiredError,
     );
+  });
+
+  it('throws typed anti-abuse errors on 403 email verification, 403 disposable email, and 429 rate limits (preventing OCR bypass)', async () => {
+    const dummyFile = new File([new Uint8Array([137, 80, 78, 71])], 'slip.png', {
+      type: 'image/png',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        text: async () =>
+          JSON.stringify({
+            code: 'EMAIL_VERIFICATION_REQUIRED',
+            error: 'Verifica tu correo electrónico.',
+          }),
+      }),
+    );
+    await expect(scanBetSlipViaProxy(dummyFile, 'fake-token', userRef)).rejects.toBeInstanceOf(
+      EmailVerificationRequiredError,
+    );
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        text: async () =>
+          JSON.stringify({
+            code: 'DISPOSABLE_EMAIL_NOT_ALLOWED',
+            error: 'Correo temporal no permitido.',
+          }),
+      }),
+    );
+    await expect(scanBetSlipViaProxy(dummyFile, 'fake-token', userRef)).rejects.toBeInstanceOf(
+      DisposableEmailError,
+    );
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        text: async () =>
+          JSON.stringify({
+            code: 'FAIR_USE_LIMIT_REACHED',
+            error: 'Tope mensual alcanzado.',
+          }),
+      }),
+    );
+    await expect(scanBetSlipViaProxy(dummyFile, 'fake-token', userRef)).rejects.toMatchObject({
+      name: ScanRateLimitError.name,
+      code: 'FAIR_USE_LIMIT_REACHED',
+    });
   });
 
   it('canonicalizes PLAYDOIT casing, NCAAB->NCAAM league, short DD/MM dates, and Push status', () => {

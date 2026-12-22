@@ -1,31 +1,34 @@
 import { useEffect, useState } from 'react';
-import { Check, Crown, Lock, Sparkles, X } from 'lucide-react';
+import { Check, Crown, Lock, Pencil, Sparkles, X } from 'lucide-react';
 import {
-  FREE_MAX_AI_SCANS_PER_MONTH,
   FREE_MAX_BANKROLLS_STANDARD,
+  FREE_RECURRING_SCANS_PER_MONTH,
+  FREE_WELCOME_SCANS_PER_MONTH,
 } from '../lib/cloudStore';
 import { auth, FUNCTIONS_BASE_URL } from '../lib/firebase';
 import { trackEvent } from '../lib/telemetry';
 
-export type PaywallReason = 'bankrolls' | 'ai_scans' | 'upgrade';
+export type PaywallReason = 'bankrolls' | 'ai_scans' | 'batch_scan' | 'upgrade';
 export type BillingInterval = 'month' | 'year';
 
 interface PaywallModalProps {
   reason: PaywallReason;
   aiScansUsed: number;
+  maxFreeScans?: number;
   bankrollCount: number;
   maxFreeBankrolls?: number;
   onClose: () => void;
-  onFallbackLocalOcr?: () => void;
+  onSwitchToManual?: () => void;
 }
 
 export function PaywallModal({
   reason,
   aiScansUsed,
+  maxFreeScans = FREE_WELCOME_SCANS_PER_MONTH,
   bankrollCount,
   maxFreeBankrolls = FREE_MAX_BANKROLLS_STANDARD,
   onClose,
-  onFallbackLocalOcr,
+  onSwitchToManual,
 }: PaywallModalProps) {
   const [billingInterval, setBillingInterval] = useState<BillingInterval>('year');
   const [loading, setLoading] = useState(false);
@@ -83,16 +86,20 @@ export function PaywallModal({
   const headline =
     reason === 'bankrolls'
       ? `Alcanzaste el límite de ${maxFreeBankrolls} ${maxFreeBankrolls === 1 ? 'bankroll gratis' : 'bankrolls gratis'}`
-      : reason === 'ai_scans'
-        ? `Usaste tus ${FREE_MAX_AI_SCANS_PER_MONTH} escaneos de tickets gratis de este mes`
-        : 'Desbloquea todo el poder de VaultKeeper PRO';
+      : reason === 'batch_scan'
+        ? 'Escanea hasta 5 boletos de golpe con VaultKeeper PRO'
+        : reason === 'ai_scans'
+          ? `Usaste tus ${maxFreeScans} escaneos de tickets gratis de este mes`
+          : 'Desbloquea todo el poder de VaultKeeper PRO';
 
   const subtext =
     reason === 'bankrolls'
       ? `Actualmente tienes ${bankrollCount}/${maxFreeBankrolls} ${maxFreeBankrolls === 1 ? 'bankroll activo' : 'bankrolls activos'}. Pasa a PRO para crear bankrolls ilimitados por deporte, reto o estrategia.`
-      : reason === 'ai_scans'
-        ? `Llevas ${aiScansUsed}/${FREE_MAX_AI_SCANS_PER_MONTH} tickets escaneados este mes. Puedes seguir gratis registrando apuestas manualmente o pasar a PRO para escaneos ilimitados.`
-        : 'Lleva tu disciplina y control de apuestas al siguiente nivel con escaneo ilimitado y múltiples bankrolls.';
+      : reason === 'batch_scan'
+        ? '¿Terminaste tu jornada de NFL o fin de semana? En PRO puedes seleccionar hasta 5 capturas a la vez y guardarlas todas en tu Bankroll en un solo clic.'
+        : reason === 'ai_scans'
+          ? `Llevas ${aiScansUsed}/${maxFreeScans} tickets escaneados este mes. Pasa a PRO para escaneos ilimitados y carga en lote, o sigue registrando apuestas manualmente sin costo.`
+          : 'Lleva tu disciplina y control de apuestas al siguiente nivel con escaneo ilimitado, carga en lote de hasta 5 tickets y múltiples bankrolls.';
 
   return (
     <div
@@ -136,9 +143,14 @@ export function PaywallModal({
             {[
               { label: 'Apuestas manuales, Excel y 8 vistas', free: 'Ilimitado', pro: 'Ilimitado' },
               {
-                label: 'Escaneo de tickets (OCR / IA)',
-                free: `${FREE_MAX_AI_SCANS_PER_MONTH} / mes`,
+                label: 'Escaneo de tickets con IA',
+                free: `${FREE_WELCOME_SCANS_PER_MONTH} 1er mes · ${FREE_RECURRING_SCANS_PER_MONTH}/mes`,
                 pro: 'Ilimitado',
+              },
+              {
+                label: 'Escaneo en lote (hasta 5 capturas)',
+                free: '—',
+                pro: 'Incluido',
               },
               {
                 label: 'Bankrolls activos',
@@ -226,16 +238,17 @@ export function PaywallModal({
               <span>{loading ? 'Abriendo Stripe Checkout...' : 'Activar VaultKeeper PRO'}</span>
             </button>
 
-            {reason === 'ai_scans' && onFallbackLocalOcr && (
+            {(reason === 'ai_scans' || reason === 'batch_scan') && onSwitchToManual && (
               <button
                 type="button"
                 onClick={() => {
                   onClose();
-                  onFallbackLocalOcr();
+                  onSwitchToManual();
                 }}
                 className="bj-btn-secondary w-full text-xs"
               >
-                Seguir gratis con OCR local (Tesseract)
+                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Registrar apuesta manualmente gratis</span>
               </button>
             )}
 

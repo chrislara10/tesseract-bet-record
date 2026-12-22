@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { sendEmailVerification } from 'firebase/auth';
 import {
   Camera,
   Check,
@@ -6,9 +7,12 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Crown,
   Gift,
   KeyRound,
+  Layers,
   Loader2,
+  MailCheck,
   MinusCircle,
   Pencil,
   Plus,
@@ -38,15 +42,19 @@ import {
   type ParsedBetSlip,
 } from '../lib/ocrParser';
 import {
+  DisposableEmailError,
+  EmailVerificationRequiredError,
   getGeminiApiKey,
+  InvalidSlipImageError,
   isCloudAiProxyConfigured,
   PaywallRequiredError,
   scanBetSlipViaProxy,
   scanBetSlipWithGemini,
+  ScanRateLimitError,
   setGeminiApiKey,
 } from '../lib/geminiScanner';
 import { auth } from '../lib/firebase';
-import { FREE_MAX_AI_SCANS_PER_MONTH } from '../lib/cloudStore';
+import { FREE_WELCOME_SCANS_PER_MONTH } from '../lib/cloudStore';
 import { canScanTicket, getRemainingFreeScans } from '../lib/scanQuota';
 import { trackEvent } from '../lib/telemetry';
 import {
@@ -55,6 +63,29 @@ import {
   setPreferredSportsbook,
 } from '../lib/storage';
 import type { PaywallReason } from './PaywallModal';
+
+const MAX_PRO_BATCH_FILES = 5;
+
+interface BatchDraftItem {
+  id: string;
+  fileName: string;
+  betDate: string;
+  sportsbook: string;
+  league: string;
+  betType: string;
+  betCategory: string;
+  team: string;
+  betAmount: string;
+  odds: string;
+  result: BetResult;
+  legs: BetLeg[];
+  spread: number | null;
+  total: number | null;
+  overUnder: 'Over' | 'Under' | null;
+  player: string;
+  propTarget: string;
+  description: string;
+}
 
 interface BetModalProps {
   refData: RefData;
@@ -66,9 +97,11 @@ interface BetModalProps {
   winStreak?: number;
   userPlan?: 'free' | 'pro';
   aiScansUsed?: number;
+  maxFreeScans?: number;
   onTicketScanned?: () => void;
-  onPaywallRequired?: (reason: PaywallReason, onFallbackLocalOcr?: () => void) => void;
+  onPaywallRequired?: (reason: PaywallReason, onSwitchToManual?: () => void) => void;
   onSave: (bet: Bet) => void;
+  onSaveBatch?: (bets: Bet[]) => void;
   onClose: () => void;
 }
 
@@ -114,9 +147,11 @@ export function BetModal({
   winStreak = 0,
   userPlan = 'free',
   aiScansUsed = 0,
+  maxFreeScans = FREE_WELCOME_SCANS_PER_MONTH,
   onTicketScanned,
   onPaywallRequired,
   onSave,
+  onSaveBatch,
   onClose,
 }: BetModalProps) {
   const today = new Date().toISOString().slice(0, 10);
@@ -212,13 +247,19 @@ export function BetModal({
   const [scanResult, setScanResult] = useState<ParsedBetSlip | null>(null);
   const [scanError, setScanError] = useState('');
   const [scanFallbackNotice, setScanFallbackNotice] = useState('');
+  const [needsEmailVerification, setNeedsEmailVerification] = useState(false);
+  const [verifyMailStatus, setVerifyMailStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
+  const [batchScanning, setBatchScanning] = useState(false);
+  const [batchProgressText, setBatchProgressText] = useState('');
+  const [batchDrafts, setBatchDrafts] = useState<BatchDraftItem[]>([]);
   const [geminiKey, setGeminiKeyState] = useState(() => getGeminiApiKey());
   const [showKeyInput, setShowKeyInput] = useState(false);
   const [keyDraft, setKeyDraft] = useState(() => getGeminiApiKey());
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const batchInputRef = useRef<HTMLInputElement | null>(null);
   const scanSeqRef = useRef(0);
   const scanUrlRef = useRef<string | null>(null);
-  const runOcrRef = useRef<((file: File) => Promise<void>) | null>(null);
+  const handleFilesSelectedRef = useRef<((files: File[]) => Promise<void>) | null>(null);
 
   // Close modal on Escape
   useEffect(() => {
@@ -252,20 +293,21 @@ export function BetModal({
     [refData.sportsbooks],
   );
 
-  // Support Ctrl+V pasting a screenshot directly in scan mode
+  // Support Ctrl+V pasting screenshot(s) directly in scan mode
   useEffect(() => {
     if (mode !== 'scan') return;
     function onPaste(e: ClipboardEvent) {
       const items = e.clipboardData?.items;
       if (!items) return;
+      const pastedFiles: File[] = [];
       for (const item of items) {
         if (item.type.startsWith('image/')) {
           const file = item.getAsFile();
-          if (file) {
-            void runOcrRef.current?.(file);
-            break;
-          }
+          if (file) pastedFiles.push(file);
         }
+      }
+      if (pastedFiles.length > 0) {
+        void handleFilesSelectedRef.current?.(pastedFiles);
       }
     }
     window.addEventListener('paste', onPaste);
@@ -334,24 +376,126 @@ export function BetModal({
     }
   }
 
-  async function runOcr(file: File, overrideKey?: string, forceLocal = false) {
-    // Validate file type and size (max 10 MB) before reading into memory
+  function switchToManualMode() {
+    setBatchDrafts([]);
+    setBatchScanning(false);
+    setScanning(false);
+    setNeedsEmailVerification(false);
+    setMode('manual');
+    setBetTiming('placed');
+  }
+
+  function parsedSlipToBatchDraft(parsed: ParsedBetSlip, fileName: string, idx: number): BatchDraftItem {
+    const resolvedBook = canonicalizeSportsbook(parsed.sportsbook, refData) || preferredBook;
+    const resolvedLeague =
+      canonicalizeLeague(parsed.league, refData) || refData.leagues[0] || 'NBA';
+    const cleanLegs = parsed.legs.length >= 2 ? parsed.legs : [];
+    const resolvedCategory =
+      cleanLegs.length >= 2
+        ? 'Parlay'
+        : parsed.betCategory || 'Straight';
+    return {
+      id: `draft-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      fileName,
+      betDate: parsed.betDate || today,
+      sportsbook: resolvedBook,
+      league: resolvedLeague,
+      betType: parsed.betType || refData.betTypes[0] || 'Moneyline',
+      betCategory: resolvedCategory,
+      team: (parsed.team || fileName.replace(/\.[^.]+$/, '')).slice(0, 100),
+      betAmount: parsed.betAmount != null && parsed.betAmount > 0 ? String(parsed.betAmount) : '10',
+      odds: parsed.odds != null && parsed.odds !== 0 ? String(parsed.odds) : '-110',
+      result: parsed.result || 'Pending',
+      legs: cleanLegs,
+      spread: parsed.spread ?? null,
+      total: parsed.total ?? null,
+      overUnder: parsed.overUnder ?? null,
+      player: (parsed.player || '').slice(0, 100),
+      propTarget: (parsed.propTarget || '').slice(0, 100),
+      description:
+        parsed.description || (cleanLegs.length >= 2 ? formatLegsSummary(cleanLegs) : ''),
+    };
+  }
+
+  async function scanFileCore(
+    file: File,
+    overrideKey?: string,
+    onProgress?: (pct: number, engine: 'gemini' | 'tesseract') => void,
+  ): Promise<{ parsed: ParsedBetSlip; engine: 'gemini' | 'tesseract'; usedFallback: boolean }> {
     const MAX_SCAN_IMAGE_BYTES = 10 * 1024 * 1024;
     if (file.type && !file.type.startsWith('image/')) {
-      setScanError('Solo se admiten archivos de imagen (PNG, JPG, WebP).');
-      return;
+      throw new InvalidSlipImageError('Solo se admiten archivos de imagen (PNG, JPG, WebP).');
     }
     if (file.size > MAX_SCAN_IMAGE_BYTES) {
-      setScanError('La imagen excede el tamaño máximo permitido (10 MB).');
-      return;
+      throw new InvalidSlipImageError('La imagen excede el tamaño máximo permitido (10 MB).');
     }
 
-    // Enforce monthly scan limit for non-PRO users when using AI Vision (never block forced local Tesseract fallback)
-    if (!forceLocal && !canScanTicket(userPlan, aiScansUsed)) {
+    const activeKey = (overrideKey ?? geminiKey).trim();
+    const useCloudProxy = Boolean(isCloudAiProxyConfigured && auth?.currentUser);
+    let aiFallbackTriggered = false;
+
+    if (useCloudProxy) {
+      onProgress?.(45, 'gemini');
+      try {
+        const token = await auth!.currentUser!.getIdToken();
+        const parsed = await scanBetSlipViaProxy(file, token, refData);
+        trackEvent('ticket_scanned', { engine: 'proxy', status: 'success' });
+        return { parsed, engine: 'gemini', usedFallback: false };
+      } catch (err) {
+        if (
+          err instanceof PaywallRequiredError ||
+          err instanceof EmailVerificationRequiredError ||
+          err instanceof DisposableEmailError ||
+          err instanceof ScanRateLimitError ||
+          err instanceof InvalidSlipImageError
+        ) {
+          throw err;
+        }
+        trackEvent('ticket_scanned', { engine: 'proxy', status: 'fallback_tesseract' });
+        aiFallbackTriggered = true;
+      }
+    } else if (activeKey && !isCloudAiProxyConfigured) {
+      onProgress?.(45, 'gemini');
+      try {
+        const parsed = await scanBetSlipWithGemini(file, activeKey, refData);
+        trackEvent('ticket_scanned', { engine: 'byok', status: 'success' });
+        return { parsed, engine: 'gemini', usedFallback: false };
+      } catch (err) {
+        if (err instanceof InvalidSlipImageError) throw err;
+        trackEvent('ticket_scanned', { engine: 'byok', status: 'fallback_tesseract' });
+        aiFallbackTriggered = true;
+      }
+    }
+
+    onProgress?.(20, 'tesseract');
+    const tempUrl = URL.createObjectURL(file);
+    try {
+      const { recognize } = await import('tesseract.js');
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        window.setTimeout(() => reject(new Error('Tiempo de espera agotado en OCR local')), 35000),
+      );
+      const res = await Promise.race([
+        recognize(tempUrl, 'eng+spa', {
+          logger: (m) => {
+            if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+              onProgress?.(Math.max(20, Math.round(m.progress * 100)), 'tesseract');
+            }
+          },
+        }),
+        timeoutPromise,
+      ]);
+      const parsed = parseBetSlipText(res.data.text || '', refData);
+      trackEvent('ticket_scanned', { engine: 'tesseract', status: 'success' });
+      return { parsed, engine: 'tesseract', usedFallback: aiFallbackTriggered };
+    } finally {
+      URL.revokeObjectURL(tempUrl);
+    }
+  }
+
+  async function runOcr(file: File, overrideKey?: string) {
+    if (!canScanTicket(userPlan, aiScansUsed, maxFreeScans)) {
       setScanning(false);
-      onPaywallRequired?.('ai_scans', () => {
-        void runOcr(file, undefined, true);
-      });
+      onPaywallRequired?.('ai_scans', switchToManualMode);
       return;
     }
 
@@ -359,6 +503,8 @@ export function BetModal({
     setError('');
     setScanError('');
     setScanFallbackNotice('');
+    setNeedsEmailVerification(false);
+    setBatchDrafts([]);
     setScanResult(null);
     setScanning(true);
     setScanProgress(12);
@@ -371,94 +517,50 @@ export function BetModal({
     scanUrlRef.current = url;
     setScanImageUrl(url);
 
-    const activeKey = (overrideKey ?? geminiKey).trim();
-    const useCloudProxy = Boolean(isCloudAiProxyConfigured && auth?.currentUser && !forceLocal);
-    let aiFallbackTriggered = false;
-
-    if (useCloudProxy) {
-      setScanEngine('gemini');
-      try {
-        setScanProgress(45);
-        const token = await auth!.currentUser!.getIdToken();
-        const parsed = await scanBetSlipViaProxy(file, token, refData);
-        if (seq !== scanSeqRef.current) return;
-        setScanResult(parsed);
-        applyParsedToForm(parsed);
-        onTicketScanned?.();
-        trackEvent('ticket_scanned', { engine: 'proxy', status: 'success' });
-        setScanProgress(100);
-        setScanning(false);
-        return;
-      } catch (err) {
-        if (seq !== scanSeqRef.current) return;
-        if (err instanceof PaywallRequiredError) {
-          setScanning(false);
-          onPaywallRequired?.('ai_scans', () => {
-            void runOcr(file, undefined, true);
-          });
-          return;
-        }
-        // Automatic zero-cost fallback to local Tesseract OCR without consuming AI scan quota!
-        trackEvent('ticket_scanned', { engine: 'proxy', status: 'fallback_tesseract' });
-        aiFallbackTriggered = true;
-      }
-    }
-
-    if (activeKey && !forceLocal && !useCloudProxy) {
-      setScanEngine('gemini');
-      try {
-        setScanProgress(45);
-        const parsed = await scanBetSlipWithGemini(file, activeKey, refData);
-        if (seq !== scanSeqRef.current) return;
-        setScanResult(parsed);
-        applyParsedToForm(parsed);
-        onTicketScanned?.();
-        trackEvent('ticket_scanned', { engine: 'byok', status: 'success' });
-        setScanProgress(100);
-        setScanning(false);
-        return;
-      } catch {
-        if (seq !== scanSeqRef.current) return;
-        trackEvent('ticket_scanned', { engine: 'byok', status: 'fallback_tesseract' });
-        aiFallbackTriggered = true;
-      }
-    }
-
-    setScanEngine('tesseract');
     try {
-      const { recognize } = await import('tesseract.js');
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        window.setTimeout(() => reject(new Error('Tiempo de espera agotado en OCR local')), 35000),
+      const { parsed, engine, usedFallback } = await scanFileCore(
+        file,
+        overrideKey,
+        (pct, eng) => {
+          if (seq !== scanSeqRef.current) return;
+          setScanEngine(eng);
+          setScanProgress(pct);
+        },
       );
-      const res = await Promise.race([
-        recognize(url, 'eng+spa', {
-          logger: (m) => {
-            if (seq !== scanSeqRef.current) return;
-            if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-              setScanProgress(Math.max(15, Math.round(m.progress * 100)));
-            }
-          },
-        }),
-        timeoutPromise,
-      ]);
       if (seq !== scanSeqRef.current) return;
-      const parsed = parseBetSlipText(res.data.text || '', refData);
+      setScanEngine(engine);
       setScanResult(parsed);
       applyParsedToForm(parsed);
-      if (aiFallbackTriggered) {
+      onTicketScanned?.();
+      if (usedFallback) {
         setScanFallbackNotice(
-          'IA Visión tuvo alta demanda temporal — leímos tu cupón gratis con OCR local sin descontar de tu cuota.',
+          'IA Visión tuvo alta demanda temporal — procesamos tu boleto con nuestro motor local de respaldo.',
         );
-      } else if (!forceLocal) {
-        onTicketScanned?.();
       }
-      trackEvent('ticket_scanned', { engine: 'tesseract', status: 'success' });
       setScanProgress(100);
-    } catch {
+    } catch (err) {
       if (seq !== scanSeqRef.current) return;
+      if (err instanceof PaywallRequiredError) {
+        setScanning(false);
+        onPaywallRequired?.('ai_scans', switchToManualMode);
+        return;
+      }
+      if (err instanceof EmailVerificationRequiredError) {
+        setNeedsEmailVerification(true);
+        setScanError(err.message);
+        return;
+      }
+      if (
+        err instanceof DisposableEmailError ||
+        err instanceof ScanRateLimitError ||
+        err instanceof InvalidSlipImageError
+      ) {
+        setScanError(err.message);
+        return;
+      }
       trackEvent('ticket_scanned', { engine: 'tesseract', status: 'error' });
       setScanError(
-        'No se pudo procesar la imagen. Intenta con otra captura o llena los campos manualmente.',
+        'No se pudo procesar la imagen. Intenta con otra captura más nítida o llena los campos manualmente.',
       );
     } finally {
       if (seq === scanSeqRef.current) {
@@ -467,7 +569,166 @@ export function BetModal({
     }
   }
 
-  runOcrRef.current = runOcr;
+  async function runBatchScan(rawFiles: File[]) {
+    const imageFiles = rawFiles
+      .filter((f) => !f.type || f.type.startsWith('image/'))
+      .slice(0, MAX_PRO_BATCH_FILES);
+    if (imageFiles.length === 0) return;
+    if (imageFiles.length === 1) {
+      await runOcr(imageFiles[0]);
+      return;
+    }
+
+    if (userPlan !== 'pro') {
+      onPaywallRequired?.('batch_scan', switchToManualMode);
+      return;
+    }
+
+    const seq = ++scanSeqRef.current;
+    setError('');
+    setScanError('');
+    setScanFallbackNotice('');
+    setNeedsEmailVerification(false);
+    setScanResult(null);
+    if (scanUrlRef.current) {
+      URL.revokeObjectURL(scanUrlRef.current);
+      scanUrlRef.current = null;
+    }
+    setScanImageUrl(null);
+    setBatchDrafts([]);
+    setBatchScanning(true);
+
+    const collected: BatchDraftItem[] = [];
+    try {
+      for (let i = 0; i < imageFiles.length; i++) {
+        if (seq !== scanSeqRef.current) return;
+        setBatchProgressText(
+          `Analizando boleto ${i + 1} de ${imageFiles.length} (${imageFiles[i].name})...`,
+        );
+        const { parsed } = await scanFileCore(imageFiles[i]);
+        if (seq !== scanSeqRef.current) return;
+        onTicketScanned?.();
+        collected.push(parsedSlipToBatchDraft(parsed, imageFiles[i].name, i));
+        setBatchDrafts([...collected]);
+      }
+    } catch (err) {
+      if (seq !== scanSeqRef.current) return;
+      if (err instanceof PaywallRequiredError) {
+        onPaywallRequired?.('ai_scans', switchToManualMode);
+      } else {
+        setScanError(
+          err instanceof Error
+            ? err.message
+            : 'Uno de los boletos del lote no pudo procesarse.',
+        );
+      }
+    } finally {
+      if (seq === scanSeqRef.current) {
+        setBatchScanning(false);
+        setBatchProgressText('');
+      }
+    }
+  }
+
+  async function handleFilesSelected(files: File[]) {
+    if (files.length === 0) return;
+    if (files.length >= 2) {
+      await runBatchScan(files);
+    } else {
+      await runOcr(files[0]);
+    }
+  }
+
+  handleFilesSelectedRef.current = handleFilesSelected;
+
+  async function handleSendVerificationEmail() {
+    if (!auth?.currentUser) return;
+    setVerifyMailStatus('sending');
+    try {
+      await sendEmailVerification(auth.currentUser);
+      setVerifyMailStatus('sent');
+    } catch {
+      setVerifyMailStatus('idle');
+      setScanError('No pudimos enviar el correo en este momento. Espera un minuto e intenta de nuevo.');
+    }
+  }
+
+  async function handleConfirmVerifiedAndRetry() {
+    if (!auth?.currentUser) return;
+    try {
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
+      if (!auth.currentUser.emailVerified) {
+        setScanError('Aún no detectamos la verificación. Abre el enlace en tu correo y vuelve a tocar el botón.');
+        return;
+      }
+      setNeedsEmailVerification(false);
+      setScanError('');
+      if (lastFile) {
+        await runOcr(lastFile);
+      }
+    } catch {
+      setScanError('No se pudo actualizar el estado de tu cuenta. Intenta de nuevo.');
+    }
+  }
+
+  function handleSaveBatchSubmit() {
+    if (batchDrafts.length === 0) return;
+    const validBets: Bet[] = [];
+    for (const d of batchDrafts) {
+      const amt = Number(d.betAmount);
+      const od = Number(d.odds);
+      if (!d.betDate || !d.sportsbook || !d.league || !d.betType) {
+        setError(`Completa los datos requeridos del boleto "${d.team || d.fileName}".`);
+        return;
+      }
+      if (!Number.isFinite(amt) || amt <= 0) {
+        setError(`El importe de "${d.team || d.fileName}" debe ser mayor a 0.`);
+        return;
+      }
+      if (!Number.isFinite(od) || od === 0) {
+        setError(`Ingresa un momio americano válido en "${d.team || d.fileName}".`);
+        return;
+      }
+      validBets.push({
+        id: `bet-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        bankrollId: activeBankrollId,
+        betDate: d.betDate,
+        sportsbook: d.sportsbook.trim(),
+        league: d.league,
+        betType: d.betType,
+        team: d.team.trim(),
+        betAmount: amt,
+        odds: od,
+        result: d.result,
+        gameState: 'Pregame',
+        betCategory: d.legs.length >= 2 ? 'Parlay' : d.betCategory,
+        opponentOdds: null,
+        spread: d.spread,
+        total: d.total,
+        overUnder: d.overUnder,
+        closingLine: null,
+        closingSpread: null,
+        closingTotal: null,
+        opponent: '',
+        gameDate: '',
+        player: d.player,
+        propTarget: d.propTarget,
+        tag: '',
+        description: d.description,
+        legs: d.legs.length >= 2 ? d.legs : undefined,
+      });
+    }
+
+    if (validBets[0]?.sportsbook) {
+      setPreferredSportsbook(validBets[0].sportsbook);
+    }
+    if (onSaveBatch) {
+      onSaveBatch(validBets);
+    } else {
+      for (const b of validBets) onSave(b);
+    }
+  }
 
   function handleSaveGeminiKey() {
     setGeminiApiKey(keyDraft);
@@ -576,8 +837,10 @@ export function BetModal({
 
   const inputCls = 'bj-input w-full';
   const labelCls = 'block text-xs font-semibold text-muted mb-1';
-  const isSplitScan = mode === 'scan' && Boolean(scanImageUrl);
+  const isBatchReview = mode === 'scan' && (batchScanning || batchDrafts.length > 0);
+  const isSplitScan = mode === 'scan' && Boolean(scanImageUrl) && !isBatchReview;
   const cloudAiActive = Boolean(isCloudAiProxyConfigured && auth?.currentUser);
+  const showOfflineByok = !isCloudAiProxyConfigured;
 
   const formFields = (
     <div className="space-y-4">
@@ -1387,19 +1650,34 @@ export function BetModal({
           )}
         </div>
 
-        {/* Hidden file input shared by dropzone & Replace image */}
+        {/* Hidden file inputs for single/multi upload & PRO batch upload */}
         <input
           ref={imageInputRef}
           type="file"
           accept="image/*"
+          multiple
           onClick={(e) => {
-            // Reset BEFORE dialog opens so re-selecting even the same file always triggers onChange
             e.currentTarget.value = '';
           }}
           onChange={(e) => {
-            const file = e.target.files?.[0];
+            const files = e.target.files ? Array.from(e.target.files) : [];
             e.target.value = '';
-            if (file) void runOcr(file);
+            if (files.length > 0) void handleFilesSelected(files);
+          }}
+          className="hidden"
+        />
+        <input
+          ref={batchInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          onClick={(e) => {
+            e.currentTarget.value = '';
+          }}
+          onChange={(e) => {
+            const files = e.target.files ? Array.from(e.target.files) : [];
+            e.target.value = '';
+            if (files.length > 0) void runBatchScan(files);
           }}
           className="hidden"
         />
@@ -1407,15 +1685,227 @@ export function BetModal({
         {/* BODY */}
         <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
           <div className="overflow-y-auto flex-1 p-5">
-            {mode === 'scan' && !scanImageUrl ? (
+            {isBatchReview ? (
+              /* PRO Multi-Ticket Batch Queue & 1-Click Save Review */
+              <div className="space-y-4">
+                <div className="rounded-2xl bg-paper-2 border border-rule p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    {batchScanning ? (
+                      <Loader2 className="w-5 h-5 text-accent animate-spin shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Layers className="w-5 h-5 text-accent-hi shrink-0" aria-hidden="true" />
+                    )}
+                    <div>
+                      <div className="text-sm font-bold text-ink">
+                        {batchScanning
+                          ? batchProgressText || 'Analizando lote con IA Visión...'
+                          : `Lote PRO listo · ${batchDrafts.length} boletos detectados`}
+                      </div>
+                      <div className="text-xs text-muted">
+                        Revisa o ajusta cualquier campo antes de guardarlos todos en tu Bankroll.
+                      </div>
+                    </div>
+                  </div>
+                  {!batchScanning && (
+                    <button
+                      type="button"
+                      onClick={() => batchInputRef.current?.click()}
+                      className="bj-btn-secondary text-xs py-1.5"
+                    >
+                      Subir otro lote
+                    </button>
+                  )}
+                </div>
+
+                {error && (
+                  <div className="text-xs px-3.5 py-2.5 rounded-xl bg-error-soft text-error">
+                    {error}
+                  </div>
+                )}
+                {scanError && (
+                  <div className="text-xs px-3.5 py-2.5 rounded-xl bg-error-soft text-error">
+                    {scanError}
+                  </div>
+                )}
+
+                <div className="space-y-3">
+                  {batchDrafts.map((draft, idx) => (
+                    <div
+                      key={draft.id}
+                      className="rounded-2xl bg-paper-2/80 border border-rule p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-6 h-6 rounded-full bg-accent text-white text-xs font-bold flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="text-xs font-semibold text-muted truncate">
+                            {draft.fileName}
+                          </span>
+                          {draft.legs.length >= 2 && (
+                            <span className="px-2 py-0.5 rounded-pill text-[10px] font-bold bg-accent-soft text-accent-hi">
+                              Parlay · {draft.legs.length} picks
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBatchDrafts((prev) => prev.filter((item) => item.id !== draft.id))
+                          }
+                          className="p-1.5 rounded-lg text-muted hover:text-error hover:bg-error-soft/60 cursor-pointer"
+                          aria-label="Quitar boleto del lote"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                        <div className="sm:col-span-5">
+                          <label className={labelCls}>Selección / Partido</label>
+                          <input
+                            value={draft.team}
+                            onChange={(e) =>
+                              setBatchDrafts((prev) =>
+                                prev.map((item) =>
+                                  item.id === draft.id ? { ...item, team: e.target.value } : item,
+                                ),
+                              )
+                            }
+                            className="bj-input w-full text-xs"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className={labelCls}>Sportsbook</label>
+                          <input
+                            list="batch-books-list"
+                            value={draft.sportsbook}
+                            onChange={(e) =>
+                              setBatchDrafts((prev) =>
+                                prev.map((item) =>
+                                  item.id === draft.id
+                                    ? { ...item, sportsbook: e.target.value }
+                                    : item,
+                                ),
+                              )
+                            }
+                            className="bj-input w-full text-xs"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className={labelCls}>Liga</label>
+                          <select
+                            value={draft.league}
+                            onChange={(e) =>
+                              setBatchDrafts((prev) =>
+                                prev.map((item) =>
+                                  item.id === draft.id ? { ...item, league: e.target.value } : item,
+                                ),
+                              )
+                            }
+                            className="bj-input w-full text-xs"
+                          >
+                            {refData.leagues.map((lg) => (
+                              <option key={lg} value={lg}>
+                                {lg}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className={labelCls}>Fecha</label>
+                          <input
+                            type="date"
+                            value={draft.betDate}
+                            onChange={(e) =>
+                              setBatchDrafts((prev) =>
+                                prev.map((item) =>
+                                  item.id === draft.id
+                                    ? { ...item, betDate: e.target.value }
+                                    : item,
+                                ),
+                              )
+                            }
+                            className="bj-input w-full text-xs num"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2.5">
+                        <div>
+                          <label className={labelCls}>Monto apostado</label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={draft.betAmount}
+                            onChange={(e) =>
+                              setBatchDrafts((prev) =>
+                                prev.map((item) =>
+                                  item.id === draft.id
+                                    ? { ...item, betAmount: e.target.value }
+                                    : item,
+                                ),
+                              )
+                            }
+                            className="bj-input w-full text-xs num font-semibold"
+                          />
+                        </div>
+                        <div>
+                          <label className={labelCls}>Odds (American)</label>
+                          <input
+                            type="number"
+                            step="1"
+                            value={draft.odds}
+                            onChange={(e) =>
+                              setBatchDrafts((prev) =>
+                                prev.map((item) =>
+                                  item.id === draft.id ? { ...item, odds: e.target.value } : item,
+                                ),
+                              )
+                            }
+                            className="bj-input w-full text-xs num font-semibold"
+                          />
+                        </div>
+                        <div>
+                          <label className={labelCls}>Resultado</label>
+                          <select
+                            value={draft.result}
+                            onChange={(e) =>
+                              setBatchDrafts((prev) =>
+                                prev.map((item) =>
+                                  item.id === draft.id
+                                    ? { ...item, result: e.target.value as BetResult }
+                                    : item,
+                                ),
+                              )
+                            }
+                            className="bj-input w-full text-xs font-semibold"
+                          >
+                            <option value="Pending">Pendiente</option>
+                            <option value="Win">Ganada (Win)</option>
+                            <option value="Loss">Perdida (Loss)</option>
+                            <option value="Push">Nula (Push)</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  <datalist id="batch-books-list">
+                    {allSportsbookNames.map((b) => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+            ) : mode === 'scan' && !scanImageUrl ? (
               /* Initial upload dropzone */
               <div className="space-y-4">
                 <div
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
                     e.preventDefault();
-                    const file = e.dataTransfer.files?.[0];
-                    if (file && file.type.startsWith('image/')) void runOcr(file);
+                    const files = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+                    if (files.length > 0) void handleFilesSelected(files);
                   }}
                   className="rounded-2xl border-2 border-dashed border-accent/40 bg-accent-soft/40 p-8 text-center space-y-4"
                 >
@@ -1433,7 +1923,7 @@ export function BetModal({
                       Escanea tu cupón de apuesta
                     </h3>
                     <p className="text-xs text-muted mt-1">
-                      Sube una captura de Caliente, Novibet, Bet365, DraftKings o pégala directo con{' '}
+                      Sube una captura de PlayDoIt, Caliente, Novibet, Bet365, DraftKings o pégala directo con{' '}
                       <kbd className="px-1.5 py-0.5 rounded bg-card border border-rule font-mono text-[11px]">
                         Ctrl+V
                       </kbd>
@@ -1441,18 +1931,40 @@ export function BetModal({
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => imageInputRef.current?.click()}
-                    className="bj-btn-primary"
-                  >
-                    <Camera className="w-4 h-4" aria-hidden="true" />
-                    <span>Elegir captura</span>
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => imageInputRef.current?.click()}
+                      className="bj-btn-primary"
+                    >
+                      <Camera className="w-4 h-4" aria-hidden="true" />
+                      <span>Elegir captura</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (userPlan !== 'pro') {
+                          onPaywallRequired?.('batch_scan', switchToManualMode);
+                          return;
+                        }
+                        batchInputRef.current?.click();
+                      }}
+                      className="bj-btn-secondary text-xs"
+                    >
+                      <Layers className="w-3.5 h-3.5 text-accent-hi" aria-hidden="true" />
+                      <span>Lote hasta 5 tickets</span>
+                      <span className="px-1.5 py-0.5 rounded-pill text-[9px] font-bold bg-gradient-to-r from-[#0052cc] to-[#6554c0] text-white inline-flex items-center gap-0.5">
+                        <Crown className="w-2.5 h-2.5 text-[#ffab00]" aria-hidden="true" />
+                        PRO
+                      </span>
+                    </button>
+                  </div>
+
                   {userPlan !== 'pro' && (
                     <p className="text-[11px] text-muted num">
-                      Escaneos gratis este mes: {aiScansUsed}/{FREE_MAX_AI_SCANS_PER_MONTH} (
-                      {getRemainingFreeScans(userPlan, aiScansUsed)} disponibles)
+                      Escaneos gratis este mes: {aiScansUsed}/{maxFreeScans} (
+                      {getRemainingFreeScans(userPlan, aiScansUsed, maxFreeScans)} disponibles)
                     </p>
                   )}
                 </div>
@@ -1462,36 +1974,27 @@ export function BetModal({
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
                       <span className="font-semibold text-ink">
-                        {cloudAiActive || geminiKey
-                          ? 'IA Visión (Gemini 4) activa — lee íconos ✅/❌, deportes, Parlays y cualquier casino'
-                          : 'Modo OCR local (Tesseract) — activa IA Visión gratis para leer ✅/❌'}
+                        {cloudAiActive || isCloudAiProxyConfigured || geminiKey
+                          ? 'IA Visión (Gemini 4) activa — lee íconos ✅/❌, deportes, Parlays, SGPs y cualquier casino'
+                          : 'Modo demo local — activa una API Key de prueba o usa OCR local'}
                       </span>
                     </div>
-                    {!cloudAiActive && (
+                    {showOfflineByok && (
                       <button
                         type="button"
                         onClick={() => setShowKeyInput((v) => !v)}
                         className="inline-flex items-center gap-1 font-semibold text-accent hover:text-accent-hi cursor-pointer"
                       >
                         <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{geminiKey ? 'Cambiar API Key' : 'Activar IA Visión gratis'}</span>
+                        <span>{geminiKey ? 'Cambiar API Key' : 'Configurar API Key local'}</span>
                       </button>
                     )}
                   </div>
 
-                  {!cloudAiActive && showKeyInput && (
+                  {showOfflineByok && showKeyInput && (
                     <div className="pt-2 border-t border-rule space-y-2">
                       <p className="text-[11px] text-muted">
-                        Obtén una API Key gratuita (\$0, sin tarjeta) en{' '}
-                        <a
-                          href="https://aistudio.google.com/apikey"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-accent underline font-medium"
-                        >
-                          aistudio.google.com/apikey
-                        </a>{' '}
-                        y pégala aquí (se guarda solo en tu navegador).
+                        Modo desarrollo local: pega tu llave de Google AI Studio (se guarda solo en tu navegador).
                       </p>
                       <div className="flex items-center gap-2">
                         <input
@@ -1522,8 +2025,8 @@ export function BetModal({
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
                     e.preventDefault();
-                    const file = e.dataTransfer.files?.[0];
-                    if (file && file.type.startsWith('image/')) void runOcr(file);
+                    const files = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+                    if (files.length > 0) void handleFilesSelected(files);
                   }}
                 >
                   <div className="rounded-2xl bg-paper-2 border border-rule p-3">
@@ -1583,63 +2086,86 @@ export function BetModal({
                   )}
 
                   {scanError && (
-                    <div className="text-xs px-3.5 py-2.5 rounded-xl bg-error-soft text-error space-y-2">
+                    <div className="text-xs px-3.5 py-2.5 rounded-xl bg-error-soft text-error space-y-2.5">
                       <div className="break-words">{scanError}</div>
-                      {lastFile && (
+                      {needsEmailVerification ? (
                         <div className="flex flex-wrap gap-2 pt-1">
-                          {geminiKey && (
+                          <button
+                            type="button"
+                            disabled={verifyMailStatus === 'sending'}
+                            onClick={() => void handleSendVerificationEmail()}
+                            className="px-2.5 py-1.5 rounded-lg bg-accent text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          >
+                            <MailCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>
+                              {verifyMailStatus === 'sent'
+                                ? 'Correo enviado · Reenviar'
+                                : verifyMailStatus === 'sending'
+                                  ? 'Enviando...'
+                                  : 'Enviar correo de verificación'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleConfirmVerifiedAndRetry()}
+                            className="px-2.5 py-1.5 rounded-lg bg-card border border-rule text-ink font-semibold cursor-pointer"
+                          >
+                            Ya verifiqué mi correo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={switchToManualMode}
+                            className="px-2.5 py-1.5 rounded-lg bg-card border border-rule text-muted hover:text-ink font-semibold cursor-pointer"
+                          >
+                            Capturar manualmente gratis
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {lastFile && (
                             <button
                               type="button"
-                              onClick={() => void runOcr(lastFile, geminiKey, false)}
+                              onClick={() => void runOcr(lastFile)}
                               className="px-2.5 py-1 rounded-lg bg-card border border-error/30 text-error font-semibold cursor-pointer"
                             >
-                              Reintentar Gemini
+                              Reintentar escaneo
                             </button>
                           )}
                           <button
                             type="button"
-                            onClick={() => void runOcr(lastFile, '', true)}
+                            onClick={switchToManualMode}
                             className="px-2.5 py-1 rounded-lg bg-card border border-rule text-ink font-semibold cursor-pointer"
                           >
-                            Usar OCR local (Tesseract)
+                            Capturar manualmente gratis
                           </button>
                         </div>
                       )}
                     </div>
                   )}
 
-                  {/* Gemini 4 Vision status / optional BYOK toggle in offline demo mode */}
+                  {/* Gemini 4 Vision status (BYOK input strictly hidden when cloud proxy is active) */}
                   <div className="rounded-xl bg-paper-2 border border-rule px-3.5 py-2.5 space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
                         <Sparkles className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                         <span>
-                          {cloudAiActive || geminiKey ? 'Gemini 4 Vision activo' : 'IA Visión inactiva'}
+                          {cloudAiActive || isCloudAiProxyConfigured || geminiKey
+                            ? 'Gemini 4 Vision activo'
+                            : 'Modo demo local'}
                         </span>
                       </span>
-                      {!cloudAiActive && (
+                      {showOfflineByok && (
                         <button
                           type="button"
                           onClick={() => setShowKeyInput((v) => !v)}
                           className="font-semibold text-accent hover:text-accent-hi cursor-pointer"
                         >
-                          {geminiKey ? 'Cambiar Key' : 'Activar gratis'}
+                          {geminiKey ? 'Cambiar Key' : 'Configurar Key'}
                         </button>
                       )}
                     </div>
-                    {!cloudAiActive && showKeyInput && (
+                    {showOfflineByok && showKeyInput && (
                       <div className="space-y-1.5 pt-1.5 border-t border-rule">
-                        <p className="text-[11px] text-muted">
-                          Key gratis en{' '}
-                          <a
-                            href="https://aistudio.google.com/apikey"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-accent underline"
-                          >
-                            aistudio.google.com/apikey
-                          </a>
-                        </p>
                         <div className="flex items-center gap-1.5">
                           <input
                             type="password"
@@ -1704,22 +2230,37 @@ export function BetModal({
           </div>
 
           {/* Sticky Footer */}
-          {(mode === 'manual' || isSplitScan) && (
+          {(mode === 'manual' || isSplitScan || isBatchReview) && (
             <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-rule bg-[#111f38]/80 shrink-0">
               <span className="text-xs text-muted">
-                {scanning
-                  ? 'Leyendo tu boleto...'
-                  : isSplitScan
-                    ? 'Todo lo que leemos es editable. Verifica que coincida con tu boleto.'
-                    : 'Los cálculos de To Win, ROI y CLV son idénticos al Excel.'}
+                {batchScanning
+                  ? batchProgressText || 'Analizando lote de boletos...'
+                  : isBatchReview
+                    ? `${batchDrafts.length} boleto(s) listos para registrarse en tu Bankroll.`
+                    : scanning
+                      ? 'Leyendo tu boleto...'
+                      : isSplitScan
+                        ? 'Todo lo que leemos es editable. Verifica que coincida con tu boleto.'
+                        : 'Los cálculos de To Win, ROI y CLV son idénticos al Excel.'}
               </span>
               <div className="flex items-center gap-2.5 ml-auto">
                 <button type="button" onClick={onClose} className="bj-btn-secondary">
                   Cancelar
                 </button>
-                <button type="submit" disabled={scanning} className="bj-btn-primary">
-                  {initialBet ? 'Guardar cambios' : 'Guardar apuesta'}
-                </button>
+                {isBatchReview ? (
+                  <button
+                    type="button"
+                    disabled={batchScanning || batchDrafts.length === 0}
+                    onClick={handleSaveBatchSubmit}
+                    className="bj-btn-primary"
+                  >
+                    {`Guardar ${batchDrafts.length} ${batchDrafts.length === 1 ? 'apuesta' : 'apuestas'}`}
+                  </button>
+                ) : (
+                  <button type="submit" disabled={scanning} className="bj-btn-primary">
+                    {initialBet ? 'Guardar cambios' : 'Guardar apuesta'}
+                  </button>
+                )}
               </div>
             </div>
           )}

@@ -21,9 +21,51 @@ export const isCloudAiProxyConfigured = Boolean(FUNCTIONS_BASE_URL);
 
 export class PaywallRequiredError extends Error {
   readonly code = 'PAYWALL_REQUIRED';
-  constructor(message = 'Alcanzaste el límite de escaneos IA gratis de este mes.') {
+  constructor(message = 'Alcanzaste el límite de escaneos de tickets gratis de este mes.') {
     super(message);
     this.name = 'PaywallRequiredError';
+  }
+}
+
+export class EmailVerificationRequiredError extends Error {
+  readonly code = 'EMAIL_VERIFICATION_REQUIRED';
+  constructor(
+    message = 'Verifica tu correo electrónico para seguir usando tus escaneos gratis.',
+  ) {
+    super(message);
+    this.name = 'EmailVerificationRequiredError';
+  }
+}
+
+export class DisposableEmailError extends Error {
+  readonly code = 'DISPOSABLE_EMAIL_NOT_ALLOWED';
+  constructor(
+    message = 'Los correos temporales no están permitidos para usar el escáner. Inicia sesión con un correo real o con Google.',
+  ) {
+    super(message);
+    this.name = 'DisposableEmailError';
+  }
+}
+
+export class ScanRateLimitError extends Error {
+  readonly code: 'RATE_LIMITED' | 'FAIR_USE_LIMIT_REACHED';
+  constructor(
+    message = 'Demasiados escaneos seguidos. Espera unos segundos e intenta de nuevo.',
+    code: 'RATE_LIMITED' | 'FAIR_USE_LIMIT_REACHED' = 'RATE_LIMITED',
+  ) {
+    super(message);
+    this.name = 'ScanRateLimitError';
+    this.code = code;
+  }
+}
+
+export class InvalidSlipImageError extends Error {
+  readonly code = 'INVALID_SLIP_IMAGE';
+  constructor(
+    message = 'La imagen es demasiado pequeña para leer un cupón de apuesta (mínimo 120×120 px).',
+  ) {
+    super(message);
+    this.name = 'InvalidSlipImageError';
   }
 }
 
@@ -67,35 +109,45 @@ function bytesToBase64(bytes: Uint8Array): string {
  */
 async function fileToBase64(file: File): Promise<{ data: string; mimeType: string }> {
   const MAX_DIM = 1600;
-  if (
-    typeof document !== 'undefined' &&
-    typeof createImageBitmap === 'function' &&
-    file.size > 450_000
-  ) {
+  const MIN_DIM = 120;
+  if (typeof document !== 'undefined' && typeof createImageBitmap === 'function') {
+    let bitmap: ImageBitmap | null = null;
     try {
-      const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, MAX_DIM / Math.max(bitmap.width, bitmap.height));
-      const targetW = Math.max(1, Math.round(bitmap.width * scale));
-      const targetH = Math.max(1, Math.round(bitmap.height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = targetW;
-      canvas.height = targetH;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(bitmap, 0, 0, targetW, targetH);
-        bitmap.close();
-        const blob = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob(resolve, 'image/jpeg', 0.88),
-        );
-        if (blob && blob.size > 0 && blob.size < file.size) {
-          const buf = await blob.arrayBuffer();
-          return { data: bytesToBase64(new Uint8Array(buf)), mimeType: 'image/jpeg' };
-        }
-      } else {
-        bitmap.close();
-      }
+      bitmap = await createImageBitmap(file);
     } catch {
-      // Fall through to raw bytes
+      bitmap = null;
+    }
+    if (bitmap) {
+      if (bitmap.width < MIN_DIM || bitmap.height < MIN_DIM) {
+        bitmap.close();
+        throw new InvalidSlipImageError();
+      }
+      if (file.size > 450_000) {
+        try {
+          const scale = Math.min(1, MAX_DIM / Math.max(bitmap.width, bitmap.height));
+          const targetW = Math.max(1, Math.round(bitmap.width * scale));
+          const targetH = Math.max(1, Math.round(bitmap.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+            bitmap.close();
+            bitmap = null;
+            const blob = await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob(resolve, 'image/jpeg', 0.88),
+            );
+            if (blob && blob.size > 0 && blob.size < file.size) {
+              const buf = await blob.arrayBuffer();
+              return { data: bytesToBase64(new Uint8Array(buf)), mimeType: 'image/jpeg' };
+            }
+          }
+        } catch {
+          // Fall through to raw bytes
+        }
+      }
+      if (bitmap) bitmap.close();
     }
   }
 
@@ -390,16 +442,15 @@ export async function scanBetSlipViaProxy(
     }),
   });
 
-  if (res.status === 402) {
-    throw new PaywallRequiredError();
-  }
-
   const rawBody = await res.text();
-  let payload: { rawText?: string; error?: string } = {};
+  let payload: { rawText?: string; error?: string; code?: string } = {};
   if (rawBody.trim()) {
     try {
-      payload = JSON.parse(rawBody) as { rawText?: string; error?: string };
+      payload = JSON.parse(rawBody) as { rawText?: string; error?: string; code?: string };
     } catch {
+      if (res.status === 402) {
+        throw new PaywallRequiredError();
+      }
       if (res.status === 503 || res.status === 504) {
         throw new Error(
           `IA Visión agotó el tiempo de espera por alta demanda temporal (${res.status}).`,
@@ -407,6 +458,21 @@ export async function scanBetSlipViaProxy(
       }
       throw new Error(`Respuesta inválida del servidor IA (${res.status}).`);
     }
+  }
+
+  if (res.status === 402 || payload.code === 'PAYWALL_REQUIRED') {
+    throw new PaywallRequiredError(payload.error);
+  }
+  if (res.status === 403 && payload.code === 'EMAIL_VERIFICATION_REQUIRED') {
+    throw new EmailVerificationRequiredError(payload.error);
+  }
+  if (res.status === 403 && payload.code === 'DISPOSABLE_EMAIL_NOT_ALLOWED') {
+    throw new DisposableEmailError(payload.error);
+  }
+  if (res.status === 429) {
+    const rlCode =
+      payload.code === 'FAIR_USE_LIMIT_REACHED' ? 'FAIR_USE_LIMIT_REACHED' : 'RATE_LIMITED';
+    throw new ScanRateLimitError(payload.error, rlCode);
   }
 
   if (!res.ok || !payload.rawText) {
