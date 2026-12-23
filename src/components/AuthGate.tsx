@@ -367,7 +367,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                           type="button"
                           disabled={authBusy}
                           onClick={handleResetPassword}
-                          className="text-[11px] font-semibold text-accent-hi hover:underline disabled:opacity-50 cursor-pointer"
+                          className="min-h-[32px] px-1 inline-flex items-center text-[11px] font-semibold text-accent-hi hover:underline disabled:opacity-50 cursor-pointer"
                         >
                           ¿Olvidaste tu contraseña?
                         </button>
@@ -421,11 +421,11 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                   </button>
                 </form>
 
-                <div className="flex flex-col items-center gap-2 pt-2 border-t border-rule text-xs">
+                <div className="flex flex-col items-center gap-1 pt-2 border-t border-rule text-xs">
                   <button
                     type="button"
                     onClick={() => selectAuthMode(mode === 'login' ? 'register' : 'login')}
-                    className="font-semibold text-accent hover:text-accent-hi cursor-pointer"
+                    className="min-h-[36px] px-2 inline-flex items-center font-semibold text-accent hover:text-accent-hi cursor-pointer"
                   >
                     {mode === 'login'
                       ? '¿Primera vez aquí? Crea tu cuenta gratis'
@@ -434,15 +434,15 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                   <button
                     type="button"
                     onClick={onContinueDemo}
-                    className="text-muted hover:text-ink cursor-pointer"
+                    className="min-h-[36px] px-2 inline-flex items-center text-muted hover:text-ink cursor-pointer"
                   >
                     Entrar en modo demo local (sin nube)
                   </button>
-                  <div className="flex items-center gap-3 pt-1 text-[11px] text-faint">
+                  <div className="flex items-center gap-2 text-[11px] text-faint">
                     <button
                       type="button"
                       onClick={() => setInfoTab('privacy')}
-                      className="hover:text-ink cursor-pointer"
+                      className="min-h-[36px] px-1.5 inline-flex items-center hover:text-ink cursor-pointer"
                     >
                       Privacidad
                     </button>
@@ -450,7 +450,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                     <button
                       type="button"
                       onClick={() => setInfoTab('terms')}
-                      className="hover:text-ink cursor-pointer"
+                      className="min-h-[36px] px-1.5 inline-flex items-center hover:text-ink cursor-pointer"
                     >
                       Términos
                     </button>
@@ -458,7 +458,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                     <button
                       type="button"
                       onClick={() => setInfoTab('support')}
-                      className="hover:text-ink cursor-pointer"
+                      className="min-h-[36px] px-1.5 inline-flex items-center hover:text-ink cursor-pointer"
                     >
                       Soporte
                     </button>

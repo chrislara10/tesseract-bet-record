@@ -59,6 +59,12 @@ describe('static SEO & edge discovery assets', () => {
     expect(llms).toMatch(/\[.+\]\(https:\/\/vaultkeeper\.bet\/\)/);
     expect(llms).toContain('$129 MXN');
     expect(llms).toContain('$999 MXN');
+
+    const h2Sections = llms.split(/^##\s+/m).slice(1);
+    expect(h2Sections.length).toBeGreaterThanOrEqual(1);
+    for (const sec of h2Sections) {
+      expect(sec).toMatch(/\[[^\]]+\]\((https?:\/\/|mailto:)[^)]+\)/);
+    }
   });
 
   it('configures real HTTP 404 via wrangler.jsonc 404-page and CSP-safe public/404.html', () => {

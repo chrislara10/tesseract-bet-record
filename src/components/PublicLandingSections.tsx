@@ -322,9 +322,9 @@ export function PublicLandingSections({
 
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Plan Gratis */}
-          <article className="bj-card p-6 sm:p-7 flex flex-col justify-between space-y-6">
+          <article className="bj-card min-w-0 p-6 sm:p-7 flex flex-col justify-between space-y-6">
             <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-display text-xl font-bold text-ink">Plan Gratis</h3>
                 <span className="px-3 py-1 rounded-pill bg-paper-2 border border-rule text-xs font-semibold text-ink-2">
                   Sin tarjeta
@@ -363,14 +363,14 @@ export function PublicLandingSections({
               <a
                 href="#acceso"
                 onClick={() => onSelectAuthMode('register')}
-                className="bj-btn-secondary flex-1 py-2.5 text-center no-underline"
+                className="bj-btn-secondary flex-1 py-2.5 px-4 whitespace-normal text-center leading-snug no-underline"
               >
                 Crear cuenta gratis
               </a>
               <button
                 type="button"
                 onClick={onContinueDemo}
-                className="bj-btn-secondary flex-1 py-2.5"
+                className="bj-btn-secondary flex-1 py-2.5 px-4 whitespace-normal text-center leading-snug"
               >
                 Probar modo demo local
               </button>
@@ -378,9 +378,9 @@ export function PublicLandingSections({
           </article>
 
           {/* Plan PRO */}
-          <article className="bj-obsidian p-6 sm:p-7 flex flex-col justify-between space-y-6">
+          <article className="bj-obsidian min-w-0 p-6 sm:p-7 flex flex-col justify-between space-y-6">
             <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-display text-xl font-bold text-ink inline-flex items-center gap-2">
                   <Crown className="w-5 h-5 text-[#ffab00]" aria-hidden="true" />
                   <span>VaultKeeper PRO</span>
@@ -433,10 +433,10 @@ export function PublicLandingSections({
               <a
                 href="#acceso"
                 onClick={() => onSelectAuthMode('register')}
-                className="bj-btn-primary w-full py-3 no-underline"
+                className="bj-btn-primary w-full py-3 px-4 whitespace-normal text-center leading-snug no-underline"
               >
-                <Sparkles className="w-4 h-4" aria-hidden="true" />
-                <span>Empezar gratis y activar PRO dentro de tu cuenta</span>
+                <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Empezar gratis y activar PRO en tu cuenta</span>
               </a>
             </div>
           </article>
@@ -489,31 +489,31 @@ export function PublicLandingFooter({ onOpenInfo }: PublicLandingFooterProps) {
           <span>Diario privado de apuestas y gestión de Bankroll</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => onOpenInfo('privacy')}
-            className="hover:text-ink cursor-pointer"
+            className="min-h-[36px] px-1.5 inline-flex items-center hover:text-ink cursor-pointer"
           >
             Privacidad
           </button>
           <button
             type="button"
             onClick={() => onOpenInfo('terms')}
-            className="hover:text-ink cursor-pointer"
+            className="min-h-[36px] px-1.5 inline-flex items-center hover:text-ink cursor-pointer"
           >
             Términos
           </button>
           <button
             type="button"
             onClick={() => onOpenInfo('support')}
-            className="hover:text-ink cursor-pointer"
+            className="min-h-[36px] px-1.5 inline-flex items-center hover:text-ink cursor-pointer"
           >
             Soporte
           </button>
           <a
             href="mailto:soporte@vaultkeeper.bet?subject=Soporte%20VaultKeeper"
-            className="text-accent-hi hover:underline font-semibold"
+            className="min-h-[36px] px-1.5 inline-flex items-center text-accent-hi hover:underline font-semibold"
           >
             soporte@vaultkeeper.bet
           </a>

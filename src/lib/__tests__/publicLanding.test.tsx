@@ -59,4 +59,32 @@ describe('AuthGate unified public landing', () => {
     expect(demoBtn).not.toBe('');
     expect(demoBtn).not.toMatch(/\bdisabled/i);
   });
+
+  it('prevents 390px mobile grid overflow in #planes and enforces WCAG 2.2 AA touch target classes', () => {
+    const html = renderToStaticMarkup(<AuthGate onContinueDemo={vi.fn()} />);
+    const planesSection =
+      html.match(/<section id="planes"[\s\S]*?<\/section>/i)?.[0] ?? '';
+    expect(planesSection).not.toBe('');
+
+    const planArticles = [...planesSection.matchAll(/<article\b[^>]*>/gi)].map((m) => m[0]);
+    expect(planArticles).toHaveLength(2);
+    for (const tag of planArticles) {
+      expect(tag).toContain('min-w-0');
+    }
+    expect(planesSection).toContain('whitespace-normal');
+
+    const buttons = [...html.matchAll(/<button\b[^>]*>[\s\S]*?<\/button>/gi)].map((m) => m[0]);
+    for (const label of [
+      '¿Olvidaste tu contraseña?',
+      '¿Primera vez aquí?',
+      'modo demo local',
+      '>Privacidad<',
+    ]) {
+      const matching = buttons.filter((b) => b.includes(label));
+      expect(matching.length).toBeGreaterThan(0);
+      for (const btn of matching) {
+        expect(btn).toMatch(/bj-btn-(primary|secondary)|min-h-\[(3[2-9]|4\d)px\]/);
+      }
+    }
+  });
 });

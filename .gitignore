@@ -18,3 +18,4 @@ configurar-webhook.cmd
 .DS_Store
 Thumbs.db
 *.log
+*-audit/

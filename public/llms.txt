@@ -4,16 +4,14 @@
 
 VaultKeeper es una herramienta personal de analítica deportiva y disciplina financiera. No opera como casa de apuestas, no capta depósitos de juego ni vende pronósticos deportivos.
 
-## Capacidades verificadas
-
+**Capacidades verificadas:**
 - **Escáner híbrido de tickets (IA Visión + OCR local):** extrae automáticamente `Odds`, monto apostado, ganancia potencial (`toWin`), mercado (`Moneyline`, `Spread`, totales, props) y selecciones en apuestas simples, Parlays, Same Game Parlay (SGP) y `Freebet` (SNR), con retención desactivada (`store: false`).
 - **Control real de Bankroll multi-divisa (`MXN`, `USD`, `EUR`):** seguimiento de depósitos, retiros, bonos y saldo actual por sportsbook, más cálculo automático de unidad fija (`Flat Unit Stake`).
 - **8 vistas analíticas con paridad Excel:** `Summary` (calendario mensual de ganancias y rachas), `Bet Log` (tarjetas y tabla tipo hoja de cálculo), `Bankroll`, `League`, `Teams`, `Tags`, `Team Trends` y `Ajustes`, con importación y exportación directa en `.xlsx` y `.csv`.
 - **Métricas profesionales:** `ROI`, `CLV` (*Closing Line Value*), `Hold %`, estados `Win` / `Loss` / `Push` / `Pending`, ventanas móviles de 7 y 30 días y tarjetas compartibles 9:16 y 4:5.
 - **Privacidad y modo demo local:** aislamiento estricto por usuario autenticado y opción de modo demo 100% local en el navegador sin crear cuenta.
 
-## Planes y precios
-
+**Planes y precios:**
 - **Plan Gratis ($0 MXN):** registro manual ilimitado, importación/exportación `.xlsx` y `.csv`, las 8 vistas analíticas, 10 escaneos con IA durante los primeros 30 días (3 escaneos/mes recurrentes después) y 1 Bankroll activo (2 Bankrolls de por vida para cuentas registradas antes del 1 de enero de 2027). Sin tarjeta.
 - **VaultKeeper PRO ($129 MXN/mes o $999 MXN/año):** escaneo de boletos con IA ilimitado (*fair-use* 500/mes), escaneo en lote de hasta 5 capturas simultáneas y Bankrolls activos ilimitados. Gestión y cancelación vía Stripe.
 
