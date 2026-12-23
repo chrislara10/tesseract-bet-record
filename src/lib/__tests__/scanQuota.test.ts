@@ -98,4 +98,26 @@ describe('scanQuota — non-PRO 10 ticket scans per month limit', () => {
     expect(getLocalMonthlyScanCount('user-b', '2026-12', storage)).toBe(0);
     expect(canScanTicket('free', getLocalMonthlyScanCount('user-b', '2026-12', storage))).toBe(true);
   });
+
+  it('never throws when globalThis.localStorage getter throws SecurityError', () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('SecurityError: The operation is insecure.');
+      },
+    });
+    try {
+      expect(() => getLocalMonthlyScanCount('local', '2026-12')).not.toThrow();
+      expect(getLocalMonthlyScanCount('local', '2026-12')).toBe(0);
+      expect(() => incrementLocalMonthlyScanCount('local', '2026-12')).not.toThrow();
+      expect(incrementLocalMonthlyScanCount('local', '2026-12')).toBe(1);
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+      } else {
+        delete (globalThis as Record<string, unknown>).localStorage;
+      }
+    }
+  });
 });

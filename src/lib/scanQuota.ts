@@ -40,14 +40,23 @@ function buildKey(userKey: string, monthKey: string): string {
   return `${LOCAL_SCANS_PREFIX}.${safeUser}.${monthKey}`;
 }
 
+function getDefaultStorage(): Storage | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 export function getLocalMonthlyScanCount(
   userKey: string,
   monthKey = getCurrentMonthKey(),
-  storage: Pick<Storage, 'getItem'> | null = typeof localStorage !== 'undefined' ? localStorage : null,
+  storage?: Pick<Storage, 'getItem'> | null,
 ): number {
-  if (!storage) return 0;
+  const target = storage === undefined ? getDefaultStorage() : storage;
+  if (!target) return 0;
   try {
-    const raw = storage.getItem(buildKey(userKey, monthKey));
+    const raw = target.getItem(buildKey(userKey, monthKey));
     const parsed = Number(raw);
     return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
   } catch {
@@ -58,14 +67,13 @@ export function getLocalMonthlyScanCount(
 export function incrementLocalMonthlyScanCount(
   userKey: string,
   monthKey = getCurrentMonthKey(),
-  storage: Pick<Storage, 'getItem' | 'setItem'> | null = typeof localStorage !== 'undefined'
-    ? localStorage
-    : null,
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null,
 ): number {
-  const next = getLocalMonthlyScanCount(userKey, monthKey, storage) + 1;
-  if (storage) {
+  const target = storage === undefined ? getDefaultStorage() : storage;
+  const next = getLocalMonthlyScanCount(userKey, monthKey, target) + 1;
+  if (target) {
     try {
-      storage.setItem(buildKey(userKey, monthKey), String(next));
+      target.setItem(buildKey(userKey, monthKey), String(next));
     } catch {
       // ignore storage quota errors
     }

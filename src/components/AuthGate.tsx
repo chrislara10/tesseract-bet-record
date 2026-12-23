@@ -6,14 +6,34 @@ import {
   signInWithPopup,
   updateProfile,
 } from 'firebase/auth';
-import { Lock, LogIn, Mail, ShieldCheck, Sparkles, UserPlus } from 'lucide-react';
+import {
+  Check,
+  Lock,
+  LogIn,
+  Mail,
+  Play,
+  ShieldCheck,
+  Sparkles,
+  UserPlus,
+} from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
-import { FREE_MAX_AI_SCANS_PER_MONTH, isEarlyAdopterTimestamp } from '../lib/cloudStore';
+import {
+  FREE_MAX_BANKROLLS_BETA,
+  FREE_RECURRING_SCANS_PER_MONTH,
+  FREE_WELCOME_SCANS_PER_MONTH,
+  isEarlyAdopterTimestamp,
+} from '../lib/cloudStore';
 import { trackEvent } from '../lib/telemetry';
 import { InfoModal, type InfoModalTab } from './InfoModal';
+import {
+  PRIMARY_H1_TEXT,
+  PublicLandingFooter,
+  PublicLandingSections,
+} from './PublicLandingSections';
 
-interface AuthGateProps {
+export interface AuthGateProps {
   onContinueDemo: () => void;
+  authInitializing?: boolean;
 }
 
 function mapAuthError(err: unknown, mode: 'login' | 'register' | 'reset'): string {
@@ -39,13 +59,15 @@ function mapAuthError(err: unknown, mode: 'login' | 'register' | 'reset'): strin
     case 'auth/wrong-password':
       return 'Correo o contraseña incorrectos.';
     default:
-      if (mode === 'register') return 'No se pudo crear la cuenta. Revisa tus datos e intenta de nuevo.';
-      if (mode === 'reset') return 'No se pudo procesar la recuperación. Intenta de nuevo en unos momentos.';
+      if (mode === 'register')
+        return 'No se pudo crear la cuenta. Revisa tus datos e intenta de nuevo.';
+      if (mode === 'reset')
+        return 'No se pudo procesar la recuperación. Intenta de nuevo en unos momentos.';
       return 'No se pudo iniciar sesión. Revisa tus credenciales e intenta de nuevo.';
   }
 }
 
-export function AuthGate({ onContinueDemo }: AuthGateProps) {
+export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -55,8 +77,16 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
   const [notice, setNotice] = useState('');
   const [infoTab, setInfoTab] = useState<InfoModalTab | null>(null);
 
+  const authBusy = loading || authInitializing;
+
+  function selectAuthMode(nextMode: 'login' | 'register') {
+    setMode(nextMode);
+    setError('');
+    setNotice('');
+  }
+
   async function handleResetPassword() {
-    if (!auth) return;
+    if (!auth || authInitializing) return;
     const cleanEmail = email.trim();
     if (!cleanEmail) {
       setError('Escribe tu correo arriba y vuelve a tocar "¿Olvidaste tu contraseña?".');
@@ -67,7 +97,9 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
     setLoading(true);
     try {
       await sendPasswordResetEmail(auth, cleanEmail);
-      setNotice('Si existe una cuenta asociada a ese correo, recibirás un enlace para restablecer tu contraseña.');
+      setNotice(
+        'Si existe una cuenta asociada a ese correo, recibirás un enlace para restablecer tu contraseña.',
+      );
     } catch (err) {
       setError(mapAuthError(err, 'reset'));
     } finally {
@@ -76,7 +108,7 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
   }
 
   async function handleGoogle() {
-    if (!auth || !googleProvider) return;
+    if (!auth || !googleProvider || authInitializing) return;
     setError('');
     setLoading(true);
     try {
@@ -91,7 +123,7 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
 
   async function handleEmailSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!auth) return;
+    if (!auth || authInitializing) return;
     setError('');
     setLoading(true);
     try {
@@ -117,7 +149,7 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
   }
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
+    <div className="relative min-h-screen overflow-x-clip">
       <div
         aria-hidden="true"
         className="pointer-events-none fixed -top-32 -left-32 w-[440px] h-[440px] rounded-full bg-[#0052cc]/22 blur-[110px] nb-orb-float"
@@ -126,189 +158,325 @@ export function AuthGate({ onContinueDemo }: AuthGateProps) {
         aria-hidden="true"
         className="pointer-events-none fixed -bottom-32 -right-32 w-[400px] h-[400px] rounded-full bg-[#6554c0]/22 blur-[110px] nb-orb-float"
       />
-      <div className="relative z-10 bj-card-solid w-full max-w-md p-7 space-y-6 nb-animate-in">
-        <div className="text-center space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-pill bg-accent-soft border border-accent/40 text-accent-hi text-xs font-semibold">
-            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Seguridad bancaria · Diario privado</span>
+
+      <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8">
+        {/* Navegación pública superior */}
+        <header className="flex items-center justify-between gap-4 pb-6 sm:pb-10">
+          <a href="/" className="inline-flex items-center gap-2.5 no-underline group">
+            <img
+              src="/icon.svg"
+              alt="Logo de VaultKeeper"
+              width={36}
+              height={36}
+              className="w-9 h-9 rounded-xl shadow-sm"
+            />
+            <span className="font-display text-xl font-bold tracking-tight text-ink">
+              Vault<span className="nb-gradient-text">Keeper</span>
+            </span>
+          </a>
+
+          <nav aria-label="Secciones de portada" className="hidden md:flex items-center gap-6 text-xs font-semibold text-muted">
+            <a href="#funciones" className="hover:text-ink transition-colors no-underline">
+              Cómo funciona
+            </a>
+            <a href="#vistas-excel" className="hover:text-ink transition-colors no-underline">
+              8 vistas Excel
+            </a>
+            <a href="#vs-excel" className="hover:text-ink transition-colors no-underline">
+              Vs Excel
+            </a>
+            <a href="#planes" className="hover:text-ink transition-colors no-underline">
+              Planes
+            </a>
+            <a href="#preguntas-frecuentes" className="hover:text-ink transition-colors no-underline">
+              Preguntas frecuentes
+            </a>
+          </nav>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onContinueDemo}
+              className="bj-btn-secondary text-xs px-3.5"
+            >
+              <Play className="w-3.5 h-3.5 text-accent-hi" aria-hidden="true" />
+              <span>Demo sin cuenta</span>
+            </button>
           </div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
-            Vault<span className="nb-gradient-text">Keeper</span>
-          </h1>
-          <p className="text-sm text-muted">
-            Registra tus apuestas con IA Visión y controla tu bankroll. Nadie más puede ver tus registros.
-          </p>
-          <p className="text-[11px] text-faint">
-            {isEarlyAdopterTimestamp()
-              ? `Promo lanzamiento (hasta 31 dic): regístrate gratis y conserva 2 bankrolls de por vida (después será 1) · ${FREE_MAX_AI_SCANS_PER_MONTH} escaneos/mes · Sin tarjeta.`
-              : `Plan gratis: 1 bankroll, ${FREE_MAX_AI_SCANS_PER_MONTH} escaneos/mes y registro manual ilimitado · Sin tarjeta.`}
-          </p>
-        </div>
+        </header>
 
-        <button
-          type="button"
-          disabled={loading}
-          onClick={handleGoogle}
-          className="w-full py-2.5 px-4 rounded-pill border border-rule bg-card hover:bg-paper-2 text-sm font-semibold text-ink flex items-center justify-center gap-2.5 shadow-sm transition-colors cursor-pointer"
-        >
-          <Sparkles className="w-4 h-4 text-accent" aria-hidden="true" />
-          <span>Continuar con Google</span>
-        </button>
+        <main>
+          {/* Hero + Tarjeta de Acceso arriba del pliegue */}
+          <section className="grid gap-8 lg:grid-cols-12 lg:items-center">
+            {/* Columna Hero */}
+            <div className="lg:col-span-7 space-y-5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-pill bg-accent-soft border border-accent/40 text-accent-hi text-xs font-semibold">
+                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Diario privado · Paridad 100% Excel · No somos casa de apuestas</span>
+              </div>
 
-        <div className="flex items-center gap-3 text-xs text-muted">
-          <div className="h-px flex-1 bg-rule" />
-          <span>o con tu correo</span>
-          <div className="h-px flex-1 bg-rule" />
-        </div>
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.65rem] font-bold tracking-tight text-ink leading-[1.14]">
+                {PRIMARY_H1_TEXT}
+              </h1>
 
-        <form onSubmit={handleEmailSubmit} className="space-y-3.5">
-          {error && (
-            <div className="text-xs px-3.5 py-2.5 rounded-xl bg-error-soft text-error">
-              {error}
-            </div>
-          )}
-          {notice && (
-            <div className="text-xs px-3.5 py-2.5 rounded-xl bg-success-soft text-success">
-              {notice}
-            </div>
-          )}
+              <p className="text-sm sm:text-base text-ink-2 leading-relaxed max-w-2xl">
+                Escanea capturas de tus tickets en segundos, separa tu{' '}
+                <strong className="text-ink">Bankroll</strong> por sportsbook y analiza{' '}
+                <strong className="text-ink">ROI</strong>, <strong className="text-ink">CLV</strong>,
+                rachas y calendario mensual de ganancias en{' '}
+                <strong className="text-ink">MXN, USD o EUR</strong>. Nadie más puede ver tus
+                registros.
+              </p>
 
-          {mode === 'register' && (
-            <div>
-              <label htmlFor="auth-display-name" className="block text-xs font-semibold text-muted mb-1">
-                Apodo
-              </label>
-              <input
-                id="auth-display-name"
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Cómo te llamamos"
-                className="bj-input w-full"
-                maxLength={80}
-              />
-            </div>
-          )}
+              <ul className="grid gap-2.5 sm:grid-cols-2 text-xs sm:text-sm text-muted pt-1">
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
+                  <span>Boletos simples, Parlays, SGP y Freebets</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
+                  <span>IA Visión (store: false) + OCR local</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
+                  <span>Importa y exporta .xlsx y .csv al instante</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
+                  <span>Tarjetas 9:16 y 4:5 en moneda o unidades</span>
+                </li>
+              </ul>
 
-          <div>
-            <label htmlFor="auth-email" className="block text-xs font-semibold text-muted mb-1">
-              Correo electrónico
-            </label>
-            <div className="relative">
-              <Mail
-                className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
-              />
-              <input
-                id="auth-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="tu@correo.com"
-                className="bj-input w-full pl-10"
-                autoComplete="email"
-                required
-              />
-            </div>
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label htmlFor="auth-password" className="block text-xs font-semibold text-muted">
-                Contraseña
-              </label>
-              {mode === 'login' && (
+              <div className="hidden sm:flex flex-wrap items-center gap-3 pt-2">
+                <a
+                  href="#acceso"
+                  onClick={() => selectAuthMode('register')}
+                  className="bj-btn-primary py-2.5 px-5 no-underline"
+                >
+                  <UserPlus className="w-4 h-4" aria-hidden="true" />
+                  <span>Crear cuenta gratis</span>
+                </a>
                 <button
                   type="button"
-                  disabled={loading}
-                  onClick={handleResetPassword}
-                  className="text-[11px] font-semibold text-accent-hi hover:underline cursor-pointer"
+                  onClick={onContinueDemo}
+                  className="bj-btn-secondary py-2.5 px-5"
                 >
-                  ¿Olvidaste tu contraseña?
+                  <Play className="w-4 h-4 text-accent-hi" aria-hidden="true" />
+                  <span>Explorar demo local (sin nube)</span>
                 </button>
-              )}
+              </div>
             </div>
-            <div className="relative">
-              <Lock
-                className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
-              />
-              <input
-                id="auth-password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={mode === 'register' ? 'Mínimo 8 caracteres' : 'Tu contraseña'}
-                className="bj-input w-full pl-10"
-                minLength={mode === 'register' ? 8 : 6}
-                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                required
-              />
+
+            {/* Columna Tarjeta de Acceso (0 clics extra para iniciar sesión) */}
+            <div id="acceso" className="lg:col-span-5">
+              <div className="bj-card-solid w-full max-w-md mx-auto lg:max-w-none p-6 sm:p-7 space-y-5 nb-animate-in">
+                <div className="space-y-1.5">
+                  <h2 className="font-display text-xl font-bold text-ink">
+                    {mode === 'login' ? 'Inicia sesión en tu cuenta' : 'Crea tu cuenta gratis'}
+                  </h2>
+                  <p className="text-[11px] text-faint leading-relaxed">
+                    {isEarlyAdopterTimestamp()
+                      ? `Promo lanzamiento (hasta 31 dic): conserva ${FREE_MAX_BANKROLLS_BETA} Bankrolls gratis de por vida · ${FREE_WELCOME_SCANS_PER_MONTH} escaneos el 1er mes (${FREE_RECURRING_SCANS_PER_MONTH}/mes después) · Sin tarjeta.`
+                      : `Plan gratis: 1 Bankroll, ${FREE_WELCOME_SCANS_PER_MONTH} escaneos el 1er mes (${FREE_RECURRING_SCANS_PER_MONTH}/mes después) y registro manual ilimitado · Sin tarjeta.`}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleGoogle}
+                  className="w-full py-2.5 px-4 rounded-pill border border-rule bg-card hover:bg-paper-2 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold text-ink flex items-center justify-center gap-2.5 shadow-sm transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 text-accent" aria-hidden="true" />
+                  <span>Continuar con Google</span>
+                </button>
+
+                <div className="flex items-center gap-3 text-xs text-muted">
+                  <div className="h-px flex-1 bg-rule" />
+                  <span>o con tu correo</span>
+                  <div className="h-px flex-1 bg-rule" />
+                </div>
+
+                <form onSubmit={handleEmailSubmit} className="space-y-3.5">
+                  {error && (
+                    <div className="text-xs px-3.5 py-2.5 rounded-xl bg-error-soft text-error">
+                      {error}
+                    </div>
+                  )}
+                  {notice && (
+                    <div className="text-xs px-3.5 py-2.5 rounded-xl bg-success-soft text-success">
+                      {notice}
+                    </div>
+                  )}
+
+                  {mode === 'register' && (
+                    <div>
+                      <label
+                        htmlFor="auth-display-name"
+                        className="block text-xs font-semibold text-muted mb-1"
+                      >
+                        Apodo
+                      </label>
+                      <input
+                        id="auth-display-name"
+                        type="text"
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        placeholder="Cómo te llamamos"
+                        className="bj-input w-full"
+                        maxLength={80}
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label
+                      htmlFor="auth-email"
+                      className="block text-xs font-semibold text-muted mb-1"
+                    >
+                      Correo electrónico
+                    </label>
+                    <div className="relative">
+                      <Mail
+                        className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="auth-email"
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="tu@correo.com"
+                        className="bj-input w-full pl-10"
+                        autoComplete="email"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="auth-password"
+                        className="block text-xs font-semibold text-muted"
+                      >
+                        Contraseña
+                      </label>
+                      {mode === 'login' && (
+                        <button
+                          type="button"
+                          disabled={authBusy}
+                          onClick={handleResetPassword}
+                          className="text-[11px] font-semibold text-accent-hi hover:underline disabled:opacity-50 cursor-pointer"
+                        >
+                          ¿Olvidaste tu contraseña?
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <Lock
+                        className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="auth-password"
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={
+                          mode === 'register' ? 'Mínimo 8 caracteres' : 'Tu contraseña'
+                        }
+                        className="bj-input w-full pl-10"
+                        minLength={mode === 'register' ? 8 : 6}
+                        autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <button type="submit" disabled={authBusy} className="bj-btn-primary w-full py-2.5">
+                    {mode === 'login' ? (
+                      <>
+                        <LogIn className="w-4 h-4" aria-hidden="true" />
+                        <span>
+                          {loading
+                            ? 'Entrando...'
+                            : authInitializing
+                              ? 'Conectando acceso seguro...'
+                              : 'Iniciar sesión'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="w-4 h-4" aria-hidden="true" />
+                        <span>
+                          {loading
+                            ? 'Creando cuenta...'
+                            : authInitializing
+                              ? 'Conectando acceso seguro...'
+                              : 'Crear cuenta gratis'}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                <div className="flex flex-col items-center gap-2 pt-2 border-t border-rule text-xs">
+                  <button
+                    type="button"
+                    onClick={() => selectAuthMode(mode === 'login' ? 'register' : 'login')}
+                    className="font-semibold text-accent hover:text-accent-hi cursor-pointer"
+                  >
+                    {mode === 'login'
+                      ? '¿Primera vez aquí? Crea tu cuenta gratis'
+                      : '¿Ya tienes cuenta? Inicia sesión'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onContinueDemo}
+                    className="text-muted hover:text-ink cursor-pointer"
+                  >
+                    Entrar en modo demo local (sin nube)
+                  </button>
+                  <div className="flex items-center gap-3 pt-1 text-[11px] text-faint">
+                    <button
+                      type="button"
+                      onClick={() => setInfoTab('privacy')}
+                      className="hover:text-ink cursor-pointer"
+                    >
+                      Privacidad
+                    </button>
+                    <span>·</span>
+                    <button
+                      type="button"
+                      onClick={() => setInfoTab('terms')}
+                      className="hover:text-ink cursor-pointer"
+                    >
+                      Términos
+                    </button>
+                    <span>·</span>
+                    <button
+                      type="button"
+                      onClick={() => setInfoTab('support')}
+                      className="hover:text-ink cursor-pointer"
+                    >
+                      Soporte
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
-          </div>
+          </section>
 
-          <button type="submit" disabled={loading} className="bj-btn-primary w-full py-2.5">
-            {mode === 'login' ? (
-              <>
-                <LogIn className="w-4 h-4" aria-hidden="true" />
-                <span>{loading ? 'Entrando...' : 'Iniciar sesión'}</span>
-              </>
-            ) : (
-              <>
-                <UserPlus className="w-4 h-4" aria-hidden="true" />
-                <span>{loading ? 'Creando cuenta...' : 'Crear cuenta gratis'}</span>
-              </>
-            )}
-          </button>
-        </form>
+          <PublicLandingSections
+            onContinueDemo={onContinueDemo}
+            onSelectAuthMode={selectAuthMode}
+          />
+        </main>
 
-        <div className="flex flex-col items-center gap-2 pt-2 border-t border-rule text-xs">
-          <button
-            type="button"
-            onClick={() => {
-              setMode((m) => (m === 'login' ? 'register' : 'login'));
-              setError('');
-            }}
-            className="font-semibold text-accent hover:text-accent-hi cursor-pointer"
-          >
-            {mode === 'login'
-              ? '¿Primera vez aquí? Crea tu cuenta gratis'
-              : '¿Ya tienes cuenta? Inicia sesión'}
-          </button>
-          <button
-            type="button"
-            onClick={onContinueDemo}
-            className="text-muted hover:text-ink cursor-pointer"
-          >
-            Entrar en modo demo local (sin nube)
-          </button>
-          <div className="flex items-center gap-3 pt-1 text-[11px] text-faint">
-            <button
-              type="button"
-              onClick={() => setInfoTab('privacy')}
-              className="hover:text-ink cursor-pointer"
-            >
-              Privacidad
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => setInfoTab('terms')}
-              className="hover:text-ink cursor-pointer"
-            >
-              Términos
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => setInfoTab('support')}
-              className="hover:text-ink cursor-pointer"
-            >
-              Soporte
-            </button>
-          </div>
-        </div>
+        <PublicLandingFooter onOpenInfo={setInfoTab} />
       </div>
+
       {infoTab && (
         <InfoModal tab={infoTab} onChangeTab={setInfoTab} onClose={() => setInfoTab(null)} />
       )}

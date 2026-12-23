@@ -49,6 +49,7 @@ import {
   incrementLocalMonthlyScanCount,
 } from './lib/scanQuota';
 import { auth, FUNCTIONS_BASE_URL, isFirebaseConfigured } from './lib/firebase';
+import { hasAuthSessionHint, setAuthSessionHint } from './lib/authSessionHint';
 import {
   deleteUserBet,
   deleteUserBetsBatch,
@@ -241,6 +242,7 @@ export default function App() {
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) return;
     return onAuthStateChanged(auth, (nextUser) => {
+      setAuthSessionHint(Boolean(nextUser));
       setUser(nextUser);
       setAuthReady(true);
       if (nextUser) {
@@ -890,12 +892,15 @@ export default function App() {
     }
   }
 
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-paper flex items-center justify-center text-sm text-muted">
-        Cargando tu cuenta privada...
-      </div>
-    );
+  if (!authReady && !demoMode) {
+    if (hasAuthSessionHint()) {
+      return (
+        <div className="min-h-screen bg-paper flex items-center justify-center text-sm text-muted">
+          Cargando tu cuenta privada...
+        </div>
+      );
+    }
+    return <AuthGate onContinueDemo={() => setDemoMode(true)} authInitializing />;
   }
 
   if (isFirebaseConfigured && !user && !demoMode) {
@@ -1391,6 +1396,7 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setAccountMenuOpen(false);
+                            setAuthSessionHint(false);
                             setState(getSeedState());
                             void signOut(auth!);
                           }}

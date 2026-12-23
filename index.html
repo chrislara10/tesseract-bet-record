@@ -7,27 +7,436 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="VaultKeeper" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/icon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>VaultKeeper — Diario de apuestas y gestión de bankroll</title>
+    <title>Control de Bankroll y Registro de Apuestas | VaultKeeper</title>
     <link rel="canonical" href="https://vaultkeeper.bet/" />
-    <meta property="og:site_name" content="VaultKeeper" />
-    <meta property="og:title" content="VaultKeeper — Diario de apuestas y gestión de bankroll" />
-    <meta property="og:url" content="https://vaultkeeper.bet/" />
     <meta
       name="description"
-      content="Registra tus apuestas con IA Visión y OCR, sigue tu bankroll por sportsbook y analiza ROI, CLV y calendario de ganancias."
+      content="Escanea tickets con IA Visión u OCR, mide tu ROI y CLV por sportsbook y sincroniza con Excel. Crea tu diario privado gratis o prueba la demo sin cuenta."
     />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="es_MX" />
+    <meta property="og:site_name" content="VaultKeeper" />
+    <meta
+      property="og:title"
+      content="Control de Bankroll y Registro de Apuestas | VaultKeeper"
+    />
+    <meta
+      property="og:description"
+      content="Escanea tickets con IA Visión u OCR, mide tu ROI y CLV por sportsbook y sincroniza con Excel. Crea tu diario privado gratis o prueba la demo sin cuenta."
+    />
+    <meta property="og:url" content="https://vaultkeeper.bet/" />
+    <meta property="og:image" content="https://vaultkeeper.bet/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="VaultKeeper — Control de Bankroll y registro de apuestas deportivas con IA Visión y OCR"
+    />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Control de Bankroll y Registro de Apuestas | VaultKeeper"
+    />
+    <meta
+      name="twitter:description"
+      content="Escanea tickets con IA Visión u OCR, mide tu ROI y CLV por sportsbook y sincroniza con Excel. Crea tu diario privado gratis o prueba la demo sin cuenta."
+    />
+    <meta name="twitter:image" content="https://vaultkeeper.bet/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="VaultKeeper — Control de Bankroll y registro de apuestas deportivas con IA Visión y OCR"
+    />
+
+    <!-- Schema.org JSON-LD (Verified Facts Only) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://vaultkeeper.bet/#organization",
+            "name": "VaultKeeper",
+            "url": "https://vaultkeeper.bet/",
+            "logo": "https://vaultkeeper.bet/og-image.png",
+            "email": "soporte@vaultkeeper.bet",
+            "contactPoint": [
+              {
+                "@type": "ContactPoint",
+                "contactType": "customer support",
+                "email": "soporte@vaultkeeper.bet",
+                "availableLanguage": ["es"]
+              }
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://vaultkeeper.bet/#website",
+            "url": "https://vaultkeeper.bet/",
+            "name": "VaultKeeper",
+            "inLanguage": "es",
+            "publisher": {
+              "@id": "https://vaultkeeper.bet/#organization"
+            }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://vaultkeeper.bet/#app",
+            "name": "VaultKeeper",
+            "url": "https://vaultkeeper.bet/",
+            "inLanguage": "es",
+            "applicationCategory": "FinanceApplication",
+            "operatingSystem": "Web, PWA (iOS, Android, Windows, macOS)",
+            "browserRequirements": "Navegador moderno compatible con HTML5",
+            "image": "https://vaultkeeper.bet/og-image.png",
+            "description": "Aplicación web y PWA privada en español para el control de Bankroll y registro de apuestas deportivas con escáner de tickets mediante IA Visión, respaldo OCR local y paridad matemática 100% compatible con Excel.",
+            "publisher": {
+              "@id": "https://vaultkeeper.bet/#organization"
+            },
+            "featureList": [
+              "Escáner híbrido de tickets con IA Visión (store: false) y respaldo OCR local en el navegador",
+              "Soporte para apuestas simples, Parlays, Same Game Parlay (SGP) y Freebets (SNR)",
+              "Control de Bankroll multi-divisa (MXN, USD, EUR) separado por sportsbook y cálculo de Flat Unit Stake",
+              "8 vistas analíticas con paridad 100% Excel: Summary, Bet Log, Bankroll, League, Teams, Tags, Team Trends y Ajustes",
+              "Cálculo automático de ROI, Closing Line Value (CLV), calendario mensual y tarjetas compartibles 9:16 y 4:5",
+              "Importación y exportación directa en formatos .xlsx y .csv"
+            ],
+            "offers": [
+              {
+                "@type": "Offer",
+                "name": "Plan Gratis",
+                "price": "0",
+                "priceCurrency": "MXN",
+                "availability": "https://schema.org/InStock",
+                "url": "https://vaultkeeper.bet/"
+              },
+              {
+                "@type": "Offer",
+                "name": "VaultKeeper PRO Mensual",
+                "price": "129",
+                "priceCurrency": "MXN",
+                "availability": "https://schema.org/InStock",
+                "url": "https://vaultkeeper.bet/"
+              },
+              {
+                "@type": "Offer",
+                "name": "VaultKeeper PRO Anual",
+                "price": "999",
+                "priceCurrency": "MXN",
+                "availability": "https://schema.org/InStock",
+                "url": "https://vaultkeeper.bet/"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap"
       rel="stylesheet"
     />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background-color: #0a1628;
+        color: #ffffff;
+        font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      }
+      .vk-shell {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 28px 20px 56px;
+        line-height: 1.6;
+      }
+      .vk-shell a {
+        color: #4c9aff;
+      }
+      .vk-shell table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      .vk-shell th,
+      .vk-shell td {
+        padding: 10px 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+        text-align: left;
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="vk-shell">
+        <header>
+          <a href="/">
+            <img src="/icon.svg" alt="Logo de VaultKeeper" width="36" height="36" />
+            <strong>VaultKeeper</strong>
+          </a>
+          <nav aria-label="Secciones de portada">
+            <a href="#funciones">Cómo funciona</a> ·
+            <a href="#vistas-excel">8 vistas Excel</a> ·
+            <a href="#vs-excel">Vs Excel</a> ·
+            <a href="#planes">Planes</a> ·
+            <a href="#preguntas-frecuentes">Preguntas frecuentes</a>
+          </nav>
+        </header>
+
+        <main>
+          <section>
+            <p>Diario privado · Paridad 100% Excel · No somos casa de apuestas</p>
+            <h1>Control de Bankroll y registro de apuestas deportivas con IA Visión</h1>
+            <p>
+              Escanea capturas de tus tickets en segundos, separa tu <strong>Bankroll</strong> por
+              sportsbook y analiza <strong>ROI</strong>, <strong>CLV</strong>, rachas y calendario
+              mensual de ganancias en <strong>MXN, USD o EUR</strong>. Nadie más puede ver tus
+              registros y puedes probar el modo demo local en tu navegador sin crear cuenta.
+            </p>
+            <ul>
+              <li>Boletos simples, Parlays, Same Game Parlay (SGP) y Freebets (SNR)</li>
+              <li>Escáner híbrido con IA Visión (store: false) y respaldo OCR local</li>
+              <li>Importación y exportación directa de archivos .xlsx y .csv</li>
+              <li>Tarjetas compartibles 9:16 y 4:5 verificadas en moneda o en unidades</li>
+            </ul>
+          </section>
+
+          <section id="funciones">
+            <h2>Cómo funciona VaultKeeper en tu rutina diaria</h2>
+            <p>
+              Reemplaza las notas sueltas y las hojas rotas por un flujo privado que registra cada
+              operación en segundos y mide tu rentabilidad real en MXN, USD o EUR.
+            </p>
+            <h3>1. Escanea tickets con IA Visión u OCR</h3>
+            <p>
+              Sube la captura de tu sportsbook y detectamos automáticamente Odds, stake, ganancia
+              potencial, liga y selecciones tanto en apuestas derechas (Moneyline, Spread, totales)
+              como en Parlays, SGP y Freebets (SNR).
+            </p>
+            <h3>2. Separa tu Bankroll por casa de apuestas</h3>
+            <p>
+              Lleva el saldo exacto de cada cuenta registrando depósitos, retiros y bonos. Define tu
+              porcentaje de unidad fija (Flat Unit Stake) para saber cuánto arriesgar sin
+              sobreexponer tu capital en una mala jornada.
+            </p>
+            <h3>3. Audita ROI, CLV y calendario mensual</h3>
+            <p>
+              Identifica qué deportes, equipos y mercados suman a tu ROI y cuáles drenan tu
+              Bankroll. Evalúa tu CLV frente a la línea de cierre y liquida estados Win, Loss, Push
+              o Pending con precisión matemática.
+            </p>
+          </section>
+
+          <section id="vistas-excel">
+            <h2>8 vistas analíticas con paridad total de Excel</h2>
+            <p>
+              Cada cálculo respeta al centavo las fórmulas de toWin, ROI, CLV y ventanas móviles de
+              7 y 30 días, con importación y exportación limpia en .xlsx y .csv:
+            </p>
+            <ul>
+              <li>
+                <strong>Summary:</strong> calendario mensual de ganancias, balance neto, racha
+                activa y resumen de los últimos 7 y 30 días.
+              </li>
+              <li>
+                <strong>Bet Log:</strong> historial completo en vista de tarjetas móviles o tabla
+                estilo hoja de cálculo con filtros rápidos.
+              </li>
+              <li>
+                <strong>Bankroll:</strong> evolución de capital, depósitos, retiros, bonos y saldo
+                disponible separado por cada sportsbook.
+              </li>
+              <li>
+                <strong>League:</strong> desglose de ROI, ganancias y volumen apostado por liga
+                deportiva (NFL, NBA, Liga MX, MLB, fútbol europeo y más).
+              </li>
+              <li>
+                <strong>Teams:</strong> rendimiento histórico por equipo o selección para detectar
+                dónde generas ventaja real.
+              </li>
+              <li>
+                <strong>Tags:</strong> clasificación personalizada por estrategia, mercado
+                (Moneyline, Spread, totales, props) o modelo propio.
+              </li>
+              <li>
+                <strong>Team Trends:</strong> tendencias acumuladas por equipo y comportamiento de
+                tus picks a lo largo de la temporada.
+              </li>
+              <li>
+                <strong>Ajustes y Catálogo:</strong> configuración de moneda (MXN, USD, EUR), unidad
+                fija (Flat Unit Stake), casas de apuestas y respaldos.
+              </li>
+            </ul>
+          </section>
+
+          <section id="vs-excel">
+            <h2>VaultKeeper vs llevar tus apuestas en hojas de Excel</h2>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Criterio</th>
+                  <th scope="col">VaultKeeper (Web + PWA)</th>
+                  <th scope="col">Hoja de Excel / Sheets tradicional</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Registro de tickets desde el celular</th>
+                  <td>
+                    Escáner híbrido con IA Visión y respaldo OCR local para apuestas simples,
+                    Parlays, SGP y Freebets en segundos.
+                  </td>
+                  <td>
+                    Captura manual celda por celda en pantalla pequeña, propensa a errores en Odds o
+                    montos.
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Cálculo de ROI, CLV y toWin</th>
+                  <td>
+                    Fórmulas auditadas al 100% para cuotas americanas y decimales, Closing Line
+                    Value (CLV) y Freebets (SNR).
+                  </td>
+                  <td>
+                    Fórmulas frágiles que suelen romperse al insertar filas, mezclar formatos de
+                    Odds o registrar Push.
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Control de Bankroll por sportsbook</th>
+                  <td>
+                    Saldos independientes por casa de apuestas con depósitos, retiros, bonos y
+                    cálculo automático de unidad fija.
+                  </td>
+                  <td>
+                    Requiere pestañas auxiliares manuales para conciliar el saldo real de cada
+                    cuenta.
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Calendario visual y tarjetas compartibles</th>
+                  <td>
+                    Calendario diario integrado y generación de tarjetas 9:16 y 4:5 verificadas en
+                    moneda o en unidades.
+                  </td>
+                  <td>Tablas estáticas difíciles de leer o compartir desde el teléfono.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Compatibilidad con archivos .xlsx y .csv</th>
+                  <td>
+                    Importación y exportación directa manteniendo las 8 pestañas compatibles con
+                    Excel cuando quieras auditar en escritorio.
+                  </td>
+                  <td>
+                    Archivo local aislado sin sincronización instantánea entre móvil y escritorio.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section id="planes">
+            <h2>Planes claros en MXN, sin letra chica</h2>
+            <h3>Plan Gratis ($0 MXN / siempre, sin tarjeta)</h3>
+            <ul>
+              <li>Registro manual ilimitado de apuestas simples, Parlays, SGP y Freebets</li>
+              <li>10 escaneos con IA en tus primeros 30 días y 3 escaneos/mes recurrentes después</li>
+              <li>Hasta 2 Bankrolls gratis de por vida en promoción de lanzamiento (1 estándar)</li>
+              <li>Las 8 vistas analíticas, calendario mensual e importación/exportación Excel</li>
+            </ul>
+            <h3>VaultKeeper PRO ($129 MXN / mes o $999 MXN / año, ahorra 35%)</h3>
+            <ul>
+              <li>Escaneo de tickets con IA ilimitado (uso justo de hasta 500 boletos/mes)</li>
+              <li>Escaneo en lote de hasta 5 capturas simultáneas para toda tu jornada</li>
+              <li>Bankrolls activos ilimitados para separar deportes, retos, modelos o divisas</li>
+              <li>Facturación segura vía Stripe con cancelación en cualquier momento</li>
+            </ul>
+          </section>
+
+          <section id="preguntas-frecuentes">
+            <h2>Preguntas frecuentes sobre control de Bankroll y VaultKeeper</h2>
+            <details>
+              <summary>
+                ¿VaultKeeper es una casa de apuestas, un juego de casino o maneja dinero real?
+              </summary>
+              <p>
+                No. VaultKeeper (vaultkeeper.bet) es exclusivamente un software privado de analítica
+                deportiva y gestión de Bankroll. No acepta apuestas, no capta depósitos de juego, no
+                vende picks ni tiene relación con juegos de tragamonedas o casinos en línea. Tampoco
+                solicita credenciales bancarias ni contraseñas de tus sportsbooks.
+              </p>
+            </details>
+            <details>
+              <summary>¿Cómo funciona el escáner de boletos con IA Visión y OCR local?</summary>
+              <p>
+                Subes captura de tu ticket y el motor extrae Odds, monto arriesgado, pago potencial,
+                mercado (Moneyline, Spread, totales o Parlay/SGP) y selección. Las imágenes
+                procesadas con IA Visión se envían con retención desactivada (store: false)
+                únicamente para leer los datos del boleto, además de contar con OCR local en tu
+                propio navegador.
+              </p>
+            </details>
+            <details>
+              <summary>
+                ¿Qué es el CLV (Closing Line Value) y por qué importa en mi Bankroll?
+              </summary>
+              <p>
+                El CLV mide si la cuota (Odds) que tomaste al apostar fue mejor que la cuota de
+                cierre antes de iniciar el partido. Batir consistentemente la línea de cierre es el
+                indicador matemático más sólido de rentabilidad a largo plazo más allá de una racha
+                corta de Win o Loss.
+              </p>
+            </details>
+            <details>
+              <summary>
+                ¿Puedo importar mi historial actual de Excel o descargar copias de seguridad?
+              </summary>
+              <p>
+                Sí. VaultKeeper mantiene paridad matemática al 100% con la plantilla SportsbookScout
+                Bet Tracker v10 (.xlsx). Puedes importar tu archivo Excel o CSV existente y exportar
+                todo tu historial cuando quieras con un clic.
+              </p>
+            </details>
+            <details>
+              <summary>
+                ¿Qué incluye el Plan Gratis y cuándo conviene activar VaultKeeper PRO?
+              </summary>
+              <p>
+                El Plan Gratis ($0 MXN, sin tarjeta) ofrece registro manual ilimitado, importación y
+                exportación Excel/CSV, las 8 vistas analíticas y escaneos mensuales gratuitos.
+                VaultKeeper PRO ($129 MXN al mes o $999 MXN al año) añade escaneo ilimitado, carga
+                en lote de hasta 5 capturas simultáneas y Bankrolls ilimitados.
+              </p>
+            </details>
+          </section>
+        </main>
+
+        <footer>
+          <p>
+            <strong>VaultKeeper</strong> · Diario privado de apuestas y gestión de Bankroll ·
+            Soporte directo: <a href="mailto:soporte@vaultkeeper.bet">soporte@vaultkeeper.bet</a>
+          </p>
+          <p>
+            Aviso de uso informativo y juego responsable (+18): VaultKeeper es una herramienta
+            personal de registro estadístico y control de Bankroll. No opera como casa de apuestas,
+            no procesa apuestas con dinero real ni ofrece asesoría financiera o garantías de
+            ganancia. Apuesta únicamente montos que puedas permitirte perder.
+          </p>
+        </footer>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
