@@ -38,7 +38,6 @@ import {
   canonicalizeSportsbook,
   formatLegsSummary,
   MEXICO_SPORTSBOOKS,
-  parseBetSlipText,
   type ParsedBetSlip,
 } from '../lib/ocrParser';
 import {
@@ -48,11 +47,10 @@ import {
   InvalidSlipImageError,
   isCloudAiProxyConfigured,
   PaywallRequiredError,
-  scanBetSlipViaProxy,
-  scanBetSlipWithGemini,
   ScanRateLimitError,
   setGeminiApiKey,
 } from '../lib/geminiScanner';
+import { scanTicket } from '../lib/scanTicket';
 import { auth } from '../lib/firebase';
 import { FREE_WELCOME_SCANS_PER_MONTH } from '../lib/cloudStore';
 import { canScanTicket, getRemainingFreeScans } from '../lib/scanQuota';
@@ -321,8 +319,8 @@ export function BetModal({
     setLeague(refData.leagues[0] ?? 'NBA');
     setBetType(refData.betTypes[0] ?? 'Moneyline');
     setTeam('');
-    setBetAmount('10');
-    setOdds('-110');
+    setBetAmount('');
+    setOdds('');
     setResult('Pending');
     setBetCategory('Straight');
     setSpread('');
@@ -403,8 +401,8 @@ export function BetModal({
       betType: parsed.betType || refData.betTypes[0] || 'Moneyline',
       betCategory: resolvedCategory,
       team: (parsed.team || fileName.replace(/\.[^.]+$/, '')).slice(0, 100),
-      betAmount: parsed.betAmount != null && parsed.betAmount > 0 ? String(parsed.betAmount) : '10',
-      odds: parsed.odds != null && parsed.odds !== 0 ? String(parsed.odds) : '-110',
+      betAmount: parsed.betAmount != null && parsed.betAmount > 0 ? String(parsed.betAmount) : '',
+      odds: parsed.odds != null && parsed.odds !== 0 ? String(parsed.odds) : '',
       result: parsed.result || 'Pending',
       legs: cleanLegs,
       spread: parsed.spread ?? null,
@@ -415,81 +413,6 @@ export function BetModal({
       description:
         parsed.description || (cleanLegs.length >= 2 ? formatLegsSummary(cleanLegs) : ''),
     };
-  }
-
-  async function scanFileCore(
-    file: File,
-    overrideKey?: string,
-    onProgress?: (pct: number, engine: 'gemini' | 'tesseract') => void,
-  ): Promise<{ parsed: ParsedBetSlip; engine: 'gemini' | 'tesseract'; usedFallback: boolean }> {
-    const MAX_SCAN_IMAGE_BYTES = 10 * 1024 * 1024;
-    if (file.type && !file.type.startsWith('image/')) {
-      throw new InvalidSlipImageError('Solo se admiten archivos de imagen (PNG, JPG, WebP).');
-    }
-    if (file.size > MAX_SCAN_IMAGE_BYTES) {
-      throw new InvalidSlipImageError('La imagen excede el tamaño máximo permitido (10 MB).');
-    }
-
-    const activeKey = (overrideKey ?? geminiKey).trim();
-    const useCloudProxy = Boolean(isCloudAiProxyConfigured && auth?.currentUser);
-    let aiFallbackTriggered = false;
-
-    if (useCloudProxy) {
-      onProgress?.(45, 'gemini');
-      try {
-        const token = await auth!.currentUser!.getIdToken();
-        const parsed = await scanBetSlipViaProxy(file, token, refData);
-        trackEvent('ticket_scanned', { engine: 'proxy', status: 'success' });
-        return { parsed, engine: 'gemini', usedFallback: false };
-      } catch (err) {
-        if (
-          err instanceof PaywallRequiredError ||
-          err instanceof EmailVerificationRequiredError ||
-          err instanceof DisposableEmailError ||
-          err instanceof ScanRateLimitError ||
-          err instanceof InvalidSlipImageError
-        ) {
-          throw err;
-        }
-        trackEvent('ticket_scanned', { engine: 'proxy', status: 'fallback_tesseract' });
-        aiFallbackTriggered = true;
-      }
-    } else if (activeKey && !isCloudAiProxyConfigured) {
-      onProgress?.(45, 'gemini');
-      try {
-        const parsed = await scanBetSlipWithGemini(file, activeKey, refData);
-        trackEvent('ticket_scanned', { engine: 'byok', status: 'success' });
-        return { parsed, engine: 'gemini', usedFallback: false };
-      } catch (err) {
-        if (err instanceof InvalidSlipImageError) throw err;
-        trackEvent('ticket_scanned', { engine: 'byok', status: 'fallback_tesseract' });
-        aiFallbackTriggered = true;
-      }
-    }
-
-    onProgress?.(20, 'tesseract');
-    const tempUrl = URL.createObjectURL(file);
-    try {
-      const { recognize } = await import('tesseract.js');
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        window.setTimeout(() => reject(new Error('Tiempo de espera agotado en OCR local')), 35000),
-      );
-      const res = await Promise.race([
-        recognize(tempUrl, 'eng+spa', {
-          logger: (m) => {
-            if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-              onProgress?.(Math.max(20, Math.round(m.progress * 100)), 'tesseract');
-            }
-          },
-        }),
-        timeoutPromise,
-      ]);
-      const parsed = parseBetSlipText(res.data.text || '', refData);
-      trackEvent('ticket_scanned', { engine: 'tesseract', status: 'success' });
-      return { parsed, engine: 'tesseract', usedFallback: aiFallbackTriggered };
-    } finally {
-      URL.revokeObjectURL(tempUrl);
-    }
   }
 
   async function runOcr(file: File, overrideKey?: string) {
@@ -518,9 +441,8 @@ export function BetModal({
     setScanImageUrl(url);
 
     try {
-      const { parsed, engine, usedFallback } = await scanFileCore(
-        file,
-        overrideKey,
+      const { parsed, engine, usedFallback } = await scanTicket(
+        file, refData, overrideKey ?? geminiKey,
         (pct, eng) => {
           if (seq !== scanSeqRef.current) return;
           setScanEngine(eng);
@@ -605,7 +527,7 @@ export function BetModal({
         setBatchProgressText(
           `Analizando boleto ${i + 1} de ${imageFiles.length} (${imageFiles[i].name})...`,
         );
-        const { parsed } = await scanFileCore(imageFiles[i]);
+        const { parsed } = await scanTicket(imageFiles[i], refData, geminiKey);
         if (seq !== scanSeqRef.current) return;
         onTicketScanned?.();
         collected.push(parsedSlipToBatchDraft(parsed, imageFiles[i].name, i));
@@ -1994,7 +1916,7 @@ export function BetModal({
                   {showOfflineByok && showKeyInput && (
                     <div className="pt-2 border-t border-rule space-y-2">
                       <p className="text-[11px] text-muted">
-                        Modo desarrollo local: pega tu llave de Google AI Studio (se guarda solo en tu navegador).
+                        Tu clave de Google AI Studio se borra al recargar esta página.
                       </p>
                       <div className="flex items-center gap-2">
                         <input

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Crown, Lock, Pencil, Sparkles, X } from 'lucide-react';
 import {
+  PRO_FAIR_USE_SCANS_PER_MONTH,
   FREE_MAX_BANKROLLS_STANDARD,
   FREE_RECURRING_SCANS_PER_MONTH,
   FREE_WELCOME_SCANS_PER_MONTH,
@@ -98,8 +99,8 @@ export function PaywallModal({
       : reason === 'batch_scan'
         ? '¿Terminaste tu jornada de NFL o fin de semana? En PRO puedes seleccionar hasta 5 capturas a la vez y guardarlas todas en tu Bankroll en un solo clic.'
         : reason === 'ai_scans'
-          ? `Llevas ${aiScansUsed}/${maxFreeScans} tickets escaneados este mes. Pasa a PRO para escaneos ilimitados y carga en lote, o sigue registrando apuestas manualmente sin costo.`
-          : 'Lleva tu disciplina y control de apuestas al siguiente nivel con escaneo ilimitado, carga en lote de hasta 5 tickets y múltiples bankrolls.';
+          ? `Llevas ${aiScansUsed}/${maxFreeScans} tickets escaneados este mes. Pasa a PRO para realizar hasta ${PRO_FAIR_USE_SCANS_PER_MONTH} escaneos al mes y carga en lote, o sigue registrando apuestas manualmente sin costo.`
+          : `PRO incluye hasta ${PRO_FAIR_USE_SCANS_PER_MONTH} escaneos al mes, lotes de hasta 5 tickets y múltiples Bankrolls.`;
 
   return (
     <div
@@ -145,7 +146,7 @@ export function PaywallModal({
               {
                 label: 'Escaneo de tickets con IA',
                 free: `${FREE_WELCOME_SCANS_PER_MONTH} 1er mes · ${FREE_RECURRING_SCANS_PER_MONTH}/mes`,
-                pro: 'Ilimitado',
+                pro: `${PRO_FAIR_USE_SCANS_PER_MONTH}/mes`,
               },
               {
                 label: 'Escaneo en lote (hasta 5 capturas)',

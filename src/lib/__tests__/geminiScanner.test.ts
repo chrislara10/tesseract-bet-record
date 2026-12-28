@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import seedData from '../../data/seedData.json';
 import type { AppState, RefData } from '../../types/bet';
 import {
+  getGeminiApiKey,
+  setGeminiApiKey,
   DisposableEmailError,
   EmailVerificationRequiredError,
   normalizeGeminiResponse,
@@ -9,6 +11,21 @@ import {
   scanBetSlipViaProxy,
   ScanRateLimitError,
 } from '../geminiScanner';
+
+vi.mock('../firebase', () => ({ FUNCTIONS_BASE_URL: 'https://example.invalid' }));
+
+it('never persists a personal Gemini key', () => {
+  const setItem = vi.fn();
+  vi.stubGlobal('localStorage', { setItem, removeItem: vi.fn(), getItem: () => 'legacy' });
+  try {
+    setGeminiApiKey(' temporary ');
+    expect(getGeminiApiKey()).toBe('temporary');
+    expect(setItem).not.toHaveBeenCalled();
+  } finally {
+    setGeminiApiKey('');
+    vi.unstubAllGlobals();
+  }
+});
 
 const seed = seedData as AppState;
 const userRef: RefData = {

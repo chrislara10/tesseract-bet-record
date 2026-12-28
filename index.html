@@ -18,7 +18,7 @@
     <link rel="canonical" href="https://vaultkeeper.bet/" />
     <meta
       name="description"
-      content="Escanea tickets con IA Visión u OCR, mide tu ROI y CLV por sportsbook y sincroniza con Excel. Crea tu diario privado gratis o prueba la demo sin cuenta."
+      content="Registra apuestas, importa y exporta Excel y mide tu ROI y CLV. Prueba las calculadoras gratuitas de Bankroll y cuotas sin crear una cuenta."
     />
 
     <!-- Open Graph -->
@@ -31,7 +31,7 @@
     />
     <meta
       property="og:description"
-      content="Escanea tickets con IA Visión u OCR, mide tu ROI y CLV por sportsbook y sincroniza con Excel. Crea tu diario privado gratis o prueba la demo sin cuenta."
+      content="Registra apuestas, importa y exporta Excel y mide tu ROI y CLV. Prueba las calculadoras gratuitas de Bankroll y cuotas sin crear una cuenta."
     />
     <meta property="og:url" content="https://vaultkeeper.bet/" />
     <meta property="og:image" content="https://vaultkeeper.bet/og-image.png" />
@@ -51,7 +51,7 @@
     />
     <meta
       name="twitter:description"
-      content="Escanea tickets con IA Visión u OCR, mide tu ROI y CLV por sportsbook y sincroniza con Excel. Crea tu diario privado gratis o prueba la demo sin cuenta."
+      content="Registra apuestas, importa y exporta Excel y mide tu ROI y CLV. Prueba las calculadoras gratuitas de Bankroll y cuotas sin crear una cuenta."
     />
     <meta name="twitter:image" content="https://vaultkeeper.bet/og-image.png" />
     <meta
@@ -100,15 +100,15 @@
             "operatingSystem": "Web, PWA (iOS, Android, Windows, macOS)",
             "browserRequirements": "Navegador moderno compatible con HTML5",
             "image": "https://vaultkeeper.bet/og-image.png",
-            "description": "Aplicación web y PWA privada en español para el control de Bankroll y registro de apuestas deportivas con escáner de tickets mediante IA Visión, respaldo OCR local y paridad matemática 100% compatible con Excel.",
+            "description": "Aplicación web y PWA privada en español para el control de Bankroll y registro de apuestas deportivas con escáner de tickets mediante IA Visión, respaldo OCR local y compatibilidad con Excel.",
             "publisher": {
               "@id": "https://vaultkeeper.bet/#organization"
             },
             "featureList": [
-              "Escáner híbrido de tickets con IA Visión (store: false) y respaldo OCR local en el navegador",
+              "Escáner híbrido de tickets con IA Visión con Gemini y respaldo OCR local en el navegador",
               "Soporte para apuestas simples, Parlays, Same Game Parlay (SGP) y Freebets (SNR)",
               "Control de Bankroll multi-divisa (MXN, USD, EUR) separado por sportsbook y cálculo de Flat Unit Stake",
-              "8 vistas analíticas con paridad 100% Excel: Summary, Bet Log, Bankroll, League, Teams, Tags, Team Trends y Ajustes",
+              "8 vistas analíticas con compatibilidad con Excel: Summary, Bet Log, Bankroll, League, Teams, Tags, Team Trends y Ajustes",
               "Cálculo automático de ROI, Closing Line Value (CLV), calendario mensual y tarjetas compartibles 9:16 y 4:5",
               "Importación y exportación directa en formatos .xlsx y .csv"
             ],
@@ -188,7 +188,7 @@
           </a>
           <nav aria-label="Secciones de portada">
             <a href="#funciones">Cómo funciona</a> ·
-            <a href="#vistas-excel">8 vistas Excel</a> ·
+            <a href="#calculadoras">Calculadoras</a> ·
             <a href="#vs-excel">Vs Excel</a> ·
             <a href="#planes">Planes</a> ·
             <a href="#preguntas-frecuentes">Preguntas frecuentes</a>
@@ -197,22 +197,44 @@
 
         <main>
           <section>
-            <p>Diario privado · Paridad 100% Excel · No somos casa de apuestas</p>
+            <p>Diario privado · Compatible con Excel · No somos casa de apuestas</p>
             <h1>Control de Bankroll y registro de apuestas deportivas con IA Visión</h1>
             <p>
               Escanea capturas de tus tickets en segundos, separa tu <strong>Bankroll</strong> por
               sportsbook y analiza <strong>ROI</strong>, <strong>CLV</strong>, rachas y calendario
-              mensual de ganancias en <strong>MXN, USD o EUR</strong>. Nadie más puede ver tus
-              registros y puedes probar el modo demo local en tu navegador sin crear cuenta.
+              mensual de ganancias en <strong>MXN, USD o EUR</strong>. Puedes probar el modo demo local en tu navegador sin crear cuenta.
             </p>
             <ul>
               <li>Boletos simples, Parlays, Same Game Parlay (SGP) y Freebets (SNR)</li>
-              <li>Escáner híbrido con IA Visión (store: false) y respaldo OCR local</li>
+              <li>Escáner híbrido con IA Visión con Gemini y respaldo OCR local</li>
               <li>Importación y exportación directa de archivos .xlsx y .csv</li>
               <li>Tarjetas compartibles 9:16 y 4:5 verificadas en moneda o en unidades</li>
             </ul>
           </section>
 
+          <section id="calculadoras">
+          <h2>Calculadoras gratuitas de apuestas deportivas</h2>
+          <p>Sin registro. Los cálculos se hacen en tu navegador.</p>
+          <div>
+            <a href="/calculadora-roi-apuestas/">
+              <strong>ROI de apuestas →</strong>
+              <span>Mide el rendimiento del dinero apostado.</span>
+            </a>
+            <a href="/calculadora-bankroll/">
+              <strong>Bankroll →</strong>
+              <span>Calcula el valor de una unidad fija.</span>
+            </a>
+            <a href="/calculadora-cuotas/">
+              <strong>Conversor de cuotas →</strong>
+              <span>Convierte Odds americanos y decimales.</span>
+            </a>
+            <a href="/calculadora-clv/">
+              <strong>CLV →</strong>
+              <span>Compara tu cuota con la de cierre.</span>
+            </a>
+          </div>
+          <a href="/metodologia/">Cómo calculamos las estadísticas</a>
+        </section>
           <section id="funciones">
             <h2>Cómo funciona VaultKeeper en tu rutina diaria</h2>
             <p>
@@ -240,10 +262,9 @@
           </section>
 
           <section id="vistas-excel">
-            <h2>8 vistas analíticas con paridad total de Excel</h2>
+            <h2>8 vistas analíticas con compatibilidad con Excel</h2>
             <p>
-              Cada cálculo respeta al centavo las fórmulas de toWin, ROI, CLV y ventanas móviles de
-              7 y 30 días, con importación y exportación limpia en .xlsx y .csv:
+              Consulta toWin, ROI, CLV y ventanas de 7 y 30 días. Puedes importar archivos compatibles de Excel o CSV. Descarga el libro en XLSX o solo Bet Log en CSV. Los cambios en tus archivos no se sincronizan automáticamente.
             </p>
             <ul>
               <li>
@@ -306,7 +327,7 @@
                 <tr>
                   <th scope="row">Cálculo de ROI, CLV y toWin</th>
                   <td>
-                    Fórmulas auditadas al 100% para cuotas americanas y decimales, Closing Line
+                    Cálculos para cuotas americanas y decimales, Closing Line
                     Value (CLV) y Freebets (SNR).
                   </td>
                   <td>
@@ -336,8 +357,7 @@
                 <tr>
                   <th scope="row">Compatibilidad con archivos .xlsx y .csv</th>
                   <td>
-                    Importación y exportación directa manteniendo las 8 pestañas compatibles con
-                    Excel cuando quieras auditar en escritorio.
+                    Puedes importar archivos compatibles de Excel o CSV. Descarga el libro en XLSX o solo Bet Log en CSV. Los cambios en tus archivos no se sincronizan automáticamente.
                   </td>
                   <td>
                     Archivo local aislado sin sincronización instantánea entre móvil y escritorio.
@@ -353,12 +373,12 @@
             <ul>
               <li>Registro manual ilimitado de apuestas simples, Parlays, SGP y Freebets</li>
               <li>10 escaneos con IA en tus primeros 30 días y 3 escaneos/mes recurrentes después</li>
-              <li>Hasta 2 Bankrolls gratis de por vida en promoción de lanzamiento (1 estándar)</li>
+              <li>1 Bankroll gratis (2 para cuentas creadas antes del 1 de enero de 2027)</li>
               <li>Las 8 vistas analíticas, calendario mensual e importación/exportación Excel</li>
             </ul>
             <h3>VaultKeeper PRO ($129 MXN / mes o $999 MXN / año, ahorra 35%)</h3>
             <ul>
-              <li>Escaneo de tickets con IA ilimitado (uso justo de hasta 500 boletos/mes)</li>
+              <li>Hasta 500 escaneos con IA al mes</li>
               <li>Escaneo en lote de hasta 5 capturas simultáneas para toda tu jornada</li>
               <li>Bankrolls activos ilimitados para separar deportes, retos, modelos o divisas</li>
               <li>Facturación segura vía Stripe con cancelación en cualquier momento</li>
@@ -381,11 +401,7 @@
             <details>
               <summary>¿Cómo funciona el escáner de boletos con IA Visión y OCR local?</summary>
               <p>
-                Subes captura de tu ticket y el motor extrae Odds, monto arriesgado, pago potencial,
-                mercado (Moneyline, Spread, totales o Parlay/SGP) y selección. Las imágenes
-                procesadas con IA Visión se envían con retención desactivada (store: false)
-                únicamente para leer los datos del boleto, además de contar con OCR local en tu
-                propio navegador.
+                IA Visión envía la captura a Google Gemini para extraer los datos del ticket. El tratamiento y la conservación dependen de las condiciones de Google. Oculta datos personales y verifica los campos antes de guardar. El OCR local procesa la imagen en tu navegador.
               </p>
             </details>
             <details>
@@ -393,10 +409,7 @@
                 ¿Qué es el CLV (Closing Line Value) y por qué importa en mi Bankroll?
               </summary>
               <p>
-                El CLV mide si la cuota (Odds) que tomaste al apostar fue mejor que la cuota de
-                cierre antes de iniciar el partido. Batir consistentemente la línea de cierre es el
-                indicador matemático más sólido de rentabilidad a largo plazo más allá de una racha
-                corta de Win o Loss.
+                El CLV compara la cuota tomada con la de cierre para la misma selección y línea. Un CLV positivo indica que obtuviste una cuota mejor. Esta métrica complementa el ROI y no garantiza ganancias.
               </p>
             </details>
             <details>
@@ -404,9 +417,7 @@
                 ¿Puedo importar mi historial actual de Excel o descargar copias de seguridad?
               </summary>
               <p>
-                Sí. VaultKeeper mantiene paridad matemática al 100% con la plantilla SportsbookScout
-                Bet Tracker v10 (.xlsx). Puedes importar tu archivo Excel o CSV existente y exportar
-                todo tu historial cuando quieras con un clic.
+                Puedes importar archivos compatibles de Excel o CSV. Descarga el libro en XLSX o solo Bet Log en CSV. Los cambios en tus archivos no se sincronizan automáticamente.
               </p>
             </details>
             <details>
@@ -414,10 +425,7 @@
                 ¿Qué incluye el Plan Gratis y cuándo conviene activar VaultKeeper PRO?
               </summary>
               <p>
-                El Plan Gratis ($0 MXN, sin tarjeta) ofrece registro manual ilimitado, importación y
-                exportación Excel/CSV, las 8 vistas analíticas y escaneos mensuales gratuitos.
-                VaultKeeper PRO ($129 MXN al mes o $999 MXN al año) añade escaneo ilimitado, carga
-                en lote de hasta 5 capturas simultáneas y Bankrolls ilimitados.
+                El plan Gratis incluye registro manual ilimitado, las 8 vistas y 10 escaneos durante los primeros 30 días, luego 3 al mes. PRO ($129 MXN al mes o $999 MXN al año) permite hasta 500 escaneos al mes, lotes de hasta 5 capturas y múltiples Bankrolls.
               </p>
             </details>
           </section>

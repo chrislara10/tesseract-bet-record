@@ -467,6 +467,16 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && docId == 'ref';
       }
 
+      // Dedicated ledger, migrated from config/ref on the first movement edit.
+      match /config/movements {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          request.resource.data.keys().hasOnly(['transactions', 'updatedAt']) &&
+          request.resource.data.transactions is list &&
+          request.resource.data.transactions.size() <= 500 &&
+          request.resource.data.updatedAt == request.time;
+      }
+
       // Monthly AI scan quota / usage counters (backend/Admin SDK write-only)
       match /usage/{monthId} {
         allow read: if isOwner(userId);

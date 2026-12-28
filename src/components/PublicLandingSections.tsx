@@ -90,7 +90,7 @@ const EXCEL_COMPARISON_ROWS: {
   {
     dimension: 'Cálculo de ROI, CLV y toWin',
     vaultkeeper:
-      'Fórmulas auditadas al 100% para cuotas americanas y decimales, Closing Line Value (CLV) y Freebets (SNR).',
+      'Cálculos para cuotas americanas y decimales, Closing Line Value (CLV) y Freebets (SNR).',
     spreadsheet:
       'Fórmulas frágiles que suelen romperse al insertar filas, mezclar formatos de Odds o registrar Push.',
   },
@@ -111,7 +111,7 @@ const EXCEL_COMPARISON_ROWS: {
   {
     dimension: 'Compatibilidad con archivos .xlsx y .csv',
     vaultkeeper:
-      'Importación y exportación directa manteniendo las 8 pestañas compatibles con Excel cuando quieras auditar en PC.',
+      'Puedes importar archivos compatibles de Excel o CSV. Descarga el libro en XLSX o solo Bet Log en CSV. Los cambios en tus archivos no se sincronizan automáticamente.',
     spreadsheet:
       'Archivo local aislado sin sincronización instantánea entre móvil y escritorio.',
   },
@@ -126,22 +126,22 @@ const FAQ_ITEMS: { question: string; answer: string }[] = [
   {
     question: '¿Cómo funciona el escáner de boletos con IA Visión y OCR local?',
     answer:
-      'Subes o tomas captura de tu ticket y el motor extrae Odds, monto arriesgado, pago potencial, tipo de mercado (Moneyline, Spread, totales o Parlay/SGP) y equipo. Las imágenes procesadas con IA Visión se envían con retención desactivada (store: false) únicamente para leer los campos del boleto, y también cuentas con respaldo OCR local en tu navegador.',
+      'IA Visión envía la captura a Google Gemini para extraer los datos del ticket. El tratamiento y la conservación dependen de las condiciones de Google. Oculta datos personales y verifica los campos antes de guardar. El OCR local procesa la imagen en tu navegador.',
   },
   {
     question: '¿Qué es el CLV (Closing Line Value) y por qué importa en mi Bankroll?',
     answer:
-      'El CLV mide si la cuota (Odds) que tomaste al apostar fue mejor que la cuota de cierre antes de iniciar el partido. Batir consistentemente la línea de cierre es el indicador matemático más confiable de rentabilidad a largo plazo, más allá de una racha corta de Win o Loss. VaultKeeper calcula tu CLV e impacto en ROI automáticamente al ingresar la cuota de cierre.',
+      'El CLV compara la cuota tomada con la de cierre para la misma selección y línea. Un CLV positivo indica que obtuviste una cuota mejor. Esta métrica complementa el ROI y no garantiza ganancias.',
   },
   {
     question: '¿Puedo importar mi historial actual de Excel o descargar copias de seguridad?',
     answer:
-      'Sí. VaultKeeper mantiene paridad matemática al 100% con la plantilla SportsbookScout Bet Tracker v10 (.xlsx). Puedes importar tu archivo Excel o CSV existente para no empezar de cero y exportar todo tu historial cuando quieras con un clic.',
+      'Puedes importar archivos compatibles de Excel o CSV. Descarga el libro en XLSX o solo Bet Log en CSV. Los cambios en tus archivos no se sincronizan automáticamente.',
   },
   {
     question: '¿Qué incluye el Plan Gratis y cuándo conviene activar VaultKeeper PRO?',
     answer:
-      'El Plan Gratis ($0 MXN, sin tarjeta) incluye registro manual ilimitado, importación y exportación Excel/CSV, las 8 vistas analíticas y una cuota de bienvenida de escaneos con IA cada mes. VaultKeeper PRO ($129 MXN al mes o $999 MXN al año) está pensado para apostadores activos que desean escaneo de tickets ilimitado, carga en lote de hasta 5 capturas simultáneas tras una jornada y múltiples Bankrolls separados por estrategia o deporte.',
+      'El plan Gratis incluye registro manual ilimitado, las 8 vistas y 10 escaneos durante los primeros 30 días, luego 3 al mes. PRO ($129 MXN al mes o $999 MXN al año) permite hasta 500 escaneos al mes, lotes de hasta 5 capturas y múltiples Bankrolls.',
   },
 ];
 
@@ -156,6 +156,29 @@ export function PublicLandingSections({
 
   return (
     <div className="space-y-16 pt-12">
+      <section id="calculadoras" className="space-y-4">
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-ink">Calculadoras gratuitas de apuestas deportivas</h2>
+          <p className="text-sm text-muted">Sin registro. Los cálculos se hacen en tu navegador.</p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <a className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi" href="/calculadora-roi-apuestas/">
+              <strong className="text-accent-hi">ROI de apuestas →</strong>
+              <span className="block text-sm text-ink-2 mt-2">Mide el rendimiento del dinero apostado.</span>
+            </a>
+            <a className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi" href="/calculadora-bankroll/">
+              <strong className="text-accent-hi">Bankroll →</strong>
+              <span className="block text-sm text-ink-2 mt-2">Calcula el valor de una unidad fija.</span>
+            </a>
+            <a className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi" href="/calculadora-cuotas/">
+              <strong className="text-accent-hi">Conversor de cuotas →</strong>
+              <span className="block text-sm text-ink-2 mt-2">Convierte Odds americanos y decimales.</span>
+            </a>
+            <a className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi" href="/calculadora-clv/">
+              <strong className="text-accent-hi">CLV →</strong>
+              <span className="block text-sm text-ink-2 mt-2">Compara tu cuota con la de cierre.</span>
+            </a>
+          </div>
+          <a className="inline-block text-sm text-accent-hi" href="/metodologia/">Cómo calculamos las estadísticas</a>
+        </section>
       {/* Cómo funciona */}
       <section id="funciones" aria-labelledby="heading-funciones" className="space-y-6">
         <div className="max-w-2xl space-y-2">
@@ -229,13 +252,10 @@ export function PublicLandingSections({
               Precisión matemática verificada
             </span>
             <h2 id="heading-vistas" className="font-display text-2xl sm:text-3xl font-bold text-ink">
-              8 vistas analíticas con paridad total de Excel
+              8 vistas analíticas con compatibilidad con Excel
             </h2>
             <p className="text-sm text-muted leading-relaxed">
-              Cada cálculo respeta al centavo las fórmulas de{' '}
-              <strong className="text-ink-2">toWin, ROI, CLV y ventanas móviles</strong> de nuestra
-              hoja maestra, con importación y exportación limpia en{' '}
-              <code className="text-ink-2">.xlsx</code> y <code className="text-ink-2">.csv</code>.
+              Consulta toWin, ROI, CLV y ventanas de 7 y 30 días. Puedes importar archivos compatibles de Excel o CSV. Descarga el libro en XLSX o solo Bet Log en CSV. Los cambios en tus archivos no se sincronizan automáticamente.
             </p>
           </div>
           <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-pill bg-paper-2 border border-rule text-xs text-ink-2 self-start">
@@ -315,8 +335,7 @@ export function PublicLandingSections({
           </h2>
           <p className="text-sm text-muted leading-relaxed">
             Empieza gratis sin tarjeta de crédito. El registro manual y las 8 pestañas analíticas son
-            ilimitados para siempre; actualiza a PRO solo cuando quieras automatizar todo tu volumen
-            con IA.
+            ilimitados. PRO amplía la cuota de escaneos y permite procesar lotes de capturas.
           </p>
         </div>
 
@@ -404,8 +423,7 @@ export function PublicLandingSections({
                 <li className="flex items-start gap-2.5">
                   <Sparkles className="w-4 h-4 text-accent-hi shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    <strong className="text-ink">Escaneo de tickets con IA ilimitado</strong> (uso
-                    justo de hasta {PRO_FAIR_USE_SCANS_PER_MONTH} boletos/mes)
+                    <strong className="text-ink">Hasta {PRO_FAIR_USE_SCANS_PER_MONTH} escaneos con IA al mes</strong>
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
@@ -68,7 +68,14 @@ function mapAuthError(err: unknown, mode: 'login' | 'register' | 'reset'): strin
 }
 
 export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateProps) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register'>(() =>
+    typeof window !== 'undefined' && window.location.hash === '#registro' ? 'register' : 'login'
+  );
+  useEffect(() => {
+    if (window.location.hash === '#registro' || window.location.hash === '#acceso') {
+      document.getElementById('acceso')?.scrollIntoView({ block: 'center' });
+    }
+  }, []);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -179,8 +186,8 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
             <a href="#funciones" className="hover:text-ink transition-colors no-underline">
               Cómo funciona
             </a>
-            <a href="#vistas-excel" className="hover:text-ink transition-colors no-underline">
-              8 vistas Excel
+            <a href="#calculadoras" className="hover:text-ink transition-colors no-underline">
+              Calculadoras
             </a>
             <a href="#vs-excel" className="hover:text-ink transition-colors no-underline">
               Vs Excel
@@ -212,7 +219,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
             <div className="lg:col-span-7 space-y-5">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-pill bg-accent-soft border border-accent/40 text-accent-hi text-xs font-semibold">
                 <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Diario privado · Paridad 100% Excel · No somos casa de apuestas</span>
+                <span>Diario privado · Compatible con Excel · No somos casa de apuestas</span>
               </div>
 
               <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.65rem] font-bold tracking-tight text-ink leading-[1.14]">
@@ -224,8 +231,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                 <strong className="text-ink">Bankroll</strong> por sportsbook y analiza{' '}
                 <strong className="text-ink">ROI</strong>, <strong className="text-ink">CLV</strong>,
                 rachas y calendario mensual de ganancias en{' '}
-                <strong className="text-ink">MXN, USD o EUR</strong>. Nadie más puede ver tus
-                registros.
+                <strong className="text-ink">MXN, USD o EUR</strong>. Tus registros son privados.
               </p>
 
               <ul className="grid gap-2.5 sm:grid-cols-2 text-xs sm:text-sm text-muted pt-1">
@@ -235,11 +241,11 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                 </li>
                 <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
-                  <span>IA Visión (store: false) + OCR local</span>
+                  <span>IA Visión con Gemini y respaldo OCR local</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
-                  <span>Importa y exporta .xlsx y .csv al instante</span>
+                  <span>Exporta el libro XLSX o Bet Log en CSV</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
@@ -247,6 +253,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                 </li>
               </ul>
 
+              <a href="#calculadoras" className="md:hidden inline-block py-2 text-sm font-semibold text-accent-hi">Ver calculadoras gratuitas →</a>
               <div className="hidden sm:flex flex-wrap items-center gap-3 pt-2">
                 <a
                   href="#acceso"
@@ -269,6 +276,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
 
             {/* Columna Tarjeta de Acceso (0 clics extra para iniciar sesión) */}
             <div id="acceso" className="lg:col-span-5">
+              <span id="registro" aria-hidden="true" />
               <div className="bj-card-solid w-full max-w-md mx-auto lg:max-w-none p-6 sm:p-7 space-y-5 nb-animate-in">
                 <div className="space-y-1.5">
                   <h2 className="font-display text-xl font-bold text-ink">

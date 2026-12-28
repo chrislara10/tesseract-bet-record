@@ -1,3 +1,6 @@
+import { readBets, downloadBets } from './lib/excelClient';
+import { useCloudSync } from './hooks/useCloudSync';
+import { planImport } from './lib/importPlan';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
@@ -37,7 +40,6 @@ import {
   getBankrollPrefs,
   getCurrency,
   getSeedState,
-  hasCustomLocalState,
   loadState,
   saveBankrollPrefs,
   saveState,
@@ -58,14 +60,11 @@ import {
   getFreeMaxScans,
   isAdminEmail,
   saveGlobalCatalog,
+  changeMovement,
+  replaceUserBets,
   saveUserBet,
   saveUserBetsBatch,
   saveUserRef,
-  subscribeGlobalCatalog,
-  subscribeUserBets,
-  subscribeUserProfile,
-  subscribeUserRef,
-  subscribeUserUsage,
 } from './lib/cloudStore';
 import { AuthGate } from './components/AuthGate';
 import { InfoModal, type InfoModalTab } from './components/InfoModal';
@@ -243,6 +242,18 @@ export default function App() {
     if (!isFirebaseConfigured || !auth) return;
     return onAuthStateChanged(auth, (nextUser) => {
       setAuthSessionHint(Boolean(nextUser));
+      setConfirmDialog(null);
+      setPendingLocalImport(null);
+      setEditingBet(null);
+      setModalOpen(false);
+      setShareInput(null);
+      setActiveBankrollId('default');
+      setToast(null);
+      setShowOnboarding(false);
+      setUserPlan('free');
+      setUserCreatedAtMs(null);
+      setCloudAiScansUsed(0);
+      setState(nextUser ? { bets: [], ref: getSeedState().ref } : loadState());
       setUser(nextUser);
       setAuthReady(true);
       if (nextUser) {
@@ -250,81 +261,17 @@ export default function App() {
         void ensureUserProfile(nextUser).catch(() => {
           notify('No se pudo inicializar tu perfil en la nube.');
         });
-      } else {
-        setUserPlan('free');
-        setUserCreatedAtMs(null);
-        setCloudAiScansUsed(0);
-        setShowOnboarding(false);
       }
     });
   }, []);
 
-  // Private per-user Firestore subscriptions when signed in
-  useEffect(() => {
-    if (!cloudActive || !user) return;
-    const defaultRef = getSeedState().ref;
-    const unsubProfile = subscribeUserProfile(user.uid, (p) => {
-      setUserPlan(p.plan);
-      if (p.createdAtMs !== undefined) setUserCreatedAtMs(p.createdAtMs);
-    });
-    const unsubUsage = subscribeUserUsage(user.uid, (scans) => setCloudAiScansUsed(scans));
-    const unsubBets = subscribeUserBets(
-      user.uid,
-      (bets) => setState((prev) => ({ ...prev, bets })),
-      () => notify('Error al sincronizar tus apuestas con la nube.'),
-    );
-    const unsubRef = subscribeUserRef(user.uid, defaultRef, (ref, existsInCloud) => {
-      setState((prev) => ({
-        ...prev,
-        ref: {
-          ...ref,
-          // Keep any live global catalog leagues/teams already loaded
-          leagues: prev.ref.leagues.length > ref.leagues.length ? prev.ref.leagues : ref.leagues,
-          teamsByLeague:
-            Object.keys(prev.ref.teamsByLeague).length > 0
-              ? prev.ref.teamsByLeague
-              : ref.teamsByLeague,
-        },
-      }));
-      if (ref.bankrollPrefs) saveBankrollPrefs(ref.bankrollPrefs);
-      if (ref.preferredSportsbook) setPreferredSportsbook(ref.preferredSportsbook);
-      if (ref.currency) setCurrency(ref.currency);
-      if (!existsInCloud || ref.onboarded === false) {
-        setShowOnboarding(true);
-      }
-      if (!existsInCloud && hasCustomLocalState()) {
-        const localSaved = loadState();
-        if (localSaved.bets.length > 0) {
-          setPendingLocalImport(localSaved);
-        }
-      }
-    });
-    const unsubCatalog = subscribeGlobalCatalog((catalog) => {
-      setState((prev) => ({
-        ...prev,
-        ref: {
-          ...prev.ref,
-          leagues: catalog.leagues.length > 0 ? catalog.leagues : prev.ref.leagues,
-          teamsByLeague:
-            Object.keys(catalog.teamsByLeague).length > 0
-              ? { ...prev.ref.teamsByLeague, ...catalog.teamsByLeague }
-              : prev.ref.teamsByLeague,
-        },
-      }));
-    });
-    return () => {
-      unsubProfile();
-      unsubUsage();
-      unsubBets();
-      unsubRef();
-      unsubCatalog();
-    };
-  }, [cloudActive, user]);
+  useCloudSync({ cloudActive, user, setState, setUserPlan, setUserCreatedAtMs,
+    setCloudAiScansUsed, setShowOnboarding, setPendingLocalImport, notify });
 
   // Persist to localStorage only in local/demo mode
   useEffect(() => {
-    if (!cloudActive) saveState(state);
-  }, [state, cloudActive]);
+    if ((!isFirebaseConfigured || demoMode) && !saveState(state)) notify('No se pudo guardar en este dispositivo. Exporta tus datos antes de salir.');
+  }, [state, cloudActive, demoMode]);
 
   function notify(msg: string, undo?: { label: string; onUndo: () => void }) {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -601,34 +548,43 @@ export default function App() {
   }
 
   function handleAddTransaction(tx: Omit<BankrollTransaction, 'id' | 'bankrollId'>) {
+    if ((state.ref.transactions?.length ?? 0) >= 500) {
+      notify('Alcanzaste el límite de 500 movimientos por cuenta.');
+      return false;
+    }
     const created: BankrollTransaction = {
       ...tx,
       id: `tx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       bankrollId: activeBankroll.id,
     };
-    const nextRef: RefData = {
-      ...state.ref,
-      transactions: [...(state.ref.transactions ?? []), created],
-    };
-    handleRefChange(nextRef);
+    if (cloudActive && user) {
+      runCloudSync(changeMovement(user.uid, created), 'No se pudo guardar el movimiento.');
+    } else {
+      setState(prev => ({ ...prev, ref: { ...prev.ref, transactions: [...(prev.ref.transactions ?? []), created] } }));
+    }
     const label =
       tx.type === 'deposit' ? 'Depósito' : tx.type === 'withdrawal' ? 'Retiro' : 'Bono';
     notify(`${label} de ${formatCurrency(tx.amount)} registrado en ${tx.sportsbook}`);
+    return true;
   }
 
   function handleDeleteTransaction(id: string) {
     const deletedTx = (state.ref.transactions ?? []).find((t) => t.id === id);
-    const nextRef: RefData = {
-      ...state.ref,
-      transactions: (state.ref.transactions ?? []).filter((t) => t.id !== id),
-    };
-    handleRefChange(nextRef);
+    if (cloudActive && user) {
+      runCloudSync(changeMovement(user.uid, id), 'No se pudo eliminar el movimiento.');
+    } else {
+      setState(prev => ({ ...prev, ref: { ...prev.ref, transactions: (prev.ref.transactions ?? []).filter(t => t.id !== id) } }));
+    }
     notify(
       'Movimiento eliminado',
       deletedTx
         ? {
             label: 'Deshacer',
             onUndo: () => {
+              if (cloudActive && user) {
+                runCloudSync(changeMovement(user.uid, deletedTx), 'No se pudo restaurar el movimiento.');
+                return;
+              }
               setState((prev) => {
                 const current = prev.ref.transactions ?? [];
                 if (current.some((t) => t.id === deletedTx.id)) return prev;
@@ -636,12 +592,6 @@ export default function App() {
                   ...prev.ref,
                   transactions: [...current, deletedTx],
                 };
-                if (cloudActive && user) {
-                  runCloudSync(
-                    saveUserRef(user.uid, restoredRef),
-                    'No se pudo restaurar el movimiento en la nube.',
-                  );
-                }
                 return { ...prev, ref: restoredRef };
               });
             },
@@ -733,21 +683,12 @@ export default function App() {
             (t) => (t.bankrollId ?? 'default') !== br.id,
           ),
         };
-        const toDeleteIds = affectedBets.map((b) => b.id);
-        setState((prev) => ({
-          bets: prev.bets.filter((b) => (b.bankrollId ?? 'default') !== br.id),
-          ref: nextRef,
-        }));
-        setActiveBankrollId(nextActiveId);
         if (cloudActive && user) {
-          runCloudSync(
-            Promise.all([
-              saveUserRef(user.uid, nextRef),
-              toDeleteIds.length > 0 ? deleteUserBetsBatch(user.uid, toDeleteIds) : Promise.resolve(),
-            ]).then(() => undefined),
-            'No se pudo eliminar el bankroll en la nube.',
-          );
+          runCloudSync(replaceUserBets(user.uid, affectedBets, [], nextRef, state.ref.transactions), 'No se pudo eliminar el Bankroll.');
+        } else {
+          setState(prev => ({ bets: prev.bets.filter(b => (b.bankrollId ?? 'default') !== br.id), ref: nextRef }));
         }
+        setActiveBankrollId(nextActiveId);
         setConfirmDialog(null);
         notify(`Bankroll "${br.name}" eliminado`);
       },
@@ -839,6 +780,9 @@ export default function App() {
     notify('Tu configuración en VaultKeeper está lista');
   }
 
+  const currentImportContext = useRef({ state, user, activeBankroll });
+  currentImportContext.current = { state, user, activeBankroll };
+
   async function handleFileImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -850,42 +794,36 @@ export default function App() {
       return;
     }
     try {
-      const [{ parseWorkbookBuffer }, buf] = await Promise.all([
-        import('./lib/excelIO'),
-        file.arrayBuffer(),
-      ]);
-      const imported = parseWorkbookBuffer(buf, activeRef);
-      const taggedBets = imported.bets.map((b) => ({
-        ...b,
-        bankrollId: b.bankrollId || activeBankroll.id,
-      }));
-      const updatedBankrolls = bankrolls.map((br) =>
-        br.id === activeBankroll.id ? { ...br, sportsbooks: imported.ref.sportsbooks } : br,
+      const imported = await readBets(file, activeRef);
+      const { next, old, bets: taggedBets, message } = planImport(
+        state, imported, bankrolls, activeBankroll.id, userPlan === 'pro' ? 50 : freeMaxBankrolls,
       );
-      const mergedRef: RefData = {
-        ...state.ref,
-        ...imported.ref,
-        sportsbooks:
-          activeBankroll.id === 'default' ? imported.ref.sportsbooks : state.ref.sportsbooks,
-        bankrolls: updatedBankrolls,
-        transactions: imported.ref.transactions ?? state.ref.transactions,
-      };
-      setState((prev) => ({
-        bets: [
-          ...prev.bets.filter((b) => (b.bankrollId ?? 'default') !== activeBankroll.id),
-          ...taggedBets,
-        ],
-        ref: mergedRef,
-      }));
-      if (cloudActive && user) {
-        const oldIds = bankrollBets.map((b) => b.id);
-        await deleteUserBetsBatch(user.uid, oldIds);
-        await saveUserBetsBatch(user.uid, taggedBets);
-        await saveUserRef(user.uid, mergedRef);
-      }
-      notify(`Importadas ${taggedBets.length} apuestas desde ${file.name}`);
-    } catch {
-      notify('No se pudo leer el archivo. Verifica que sea .xlsx o .csv válido.');
+      setConfirmDialog({
+        title: 'Confirmar importación',
+        message,
+        confirmLabel: 'Reemplazar',
+        tone: 'danger',
+        onConfirm: async () => {
+          setConfirmDialog(null);
+          const latest = currentImportContext.current;
+          if (latest.state !== state || latest.user !== user || latest.activeBankroll !== activeBankroll) {
+            return notify('Los datos cambiaron. Vuelve a elegir el archivo.');
+          }
+          try {
+            if (cloudActive && user) {
+              await replaceUserBets(user.uid, old, taggedBets, next.ref, state.ref.transactions);
+            } else {
+              if (!saveState(next)) throw new Error();
+              setState(next);
+            }
+            notify('Apuestas importadas: ' + taggedBets.length);
+          } catch {
+            notify('No se pudo guardar la importación. Se conservaron los datos anteriores.');
+          }
+        },
+      });
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Archivo inválido.');
     } finally {
       e.target.value = '';
       setMenuOpen(false);
@@ -1155,10 +1093,13 @@ export default function App() {
                   <button
                     type="button"
                     onClick={async () => {
-                      const { exportToXlsx } = await import('./lib/excelIO');
-                      exportToXlsx(state);
                       setMenuOpen(false);
-                      notify('Archivo .xlsx exportado');
+                      try {
+                        await downloadBets(state, 'xlsx');
+                        notify('Archivo .xlsx exportado');
+                      } catch {
+                        notify('No se pudo exportar el archivo.');
+                      }
                     }}
                     className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-ink hover:bg-paper-2 cursor-pointer whitespace-nowrap"
                   >
@@ -1168,15 +1109,18 @@ export default function App() {
                   <button
                     type="button"
                     onClick={async () => {
-                      const { exportToCsv } = await import('./lib/excelIO');
-                      exportToCsv(state);
                       setMenuOpen(false);
-                      notify('Archivo .csv exportado');
+                      try {
+                        await downloadBets({ bets: bankrollBets, ref: activeRef }, 'csv');
+                        notify('Archivo .csv exportado');
+                      } catch {
+                        notify('No se pudo exportar el archivo.');
+                      }
                     }}
                     className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-ink hover:bg-paper-2 cursor-pointer whitespace-nowrap"
                   >
                     <Download className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
-                    <span>Exportar Bet Log (.csv)</span>
+                    <span>CSV del Bankroll activo</span>
                   </button>
                   <div className="my-1.5 border-t border-rule" />
                   <button
@@ -1465,19 +1409,17 @@ export default function App() {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const imported = pendingLocalImport;
                   setPendingLocalImport(null);
-                  setState(imported);
-                  setShowOnboarding(false);
-                  runCloudSync(
-                    Promise.all([
-                      saveUserBetsBatch(user.uid, imported.bets),
-                      saveUserRef(user.uid, { ...imported.ref, onboarded: true }),
-                    ]).then(() => undefined),
-                    'No se pudieron migrar tus apuestas locales a la nube.',
-                  );
-                  notify(`Migradas ${imported.bets.length} apuestas a tu cuenta`);
+                  try {
+                    await replaceUserBets(user.uid, [], imported.bets, { ...imported.ref, onboarded: true });
+                    setShowOnboarding(false);
+                    notify('Apuestas migradas: ' + imported.bets.length);
+                  } catch {
+                    setPendingLocalImport(imported);
+                    notify('No se pudieron migrar tus apuestas locales a la nube.');
+                  }
                 }}
                 className="bj-btn-primary text-xs min-h-[34px]"
               >

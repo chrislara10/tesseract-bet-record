@@ -71,11 +71,19 @@ export function BetLogView({
     return newestFirst ? [...list].reverse() : list;
   }, [bets, search, leagueFilter, bookFilter, resultFilter, tagFilter, newestFirst]);
 
+  // Keep the rendered window bounded even when the entire history is loaded.
+  const [page, setPage] = useState(0);
+  const pageSize = 100;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const current = Math.min(page, pageCount - 1);
+  useEffect(() => setPage(0), [search, leagueFilter, bookFilter, resultFilter, tagFilter, newestFirst, viewMode]);
+  const visible = useMemo(() => filtered.slice(current * pageSize, (current + 1) * pageSize), [filtered,current]);
+
   // Split Pending ("Abiertas") + Date-grouped settled bets for BetJournal Master-Detail view
   const { pendingBets, dayGroups } = useMemo(() => {
     const pending: ComputedBet[] = [];
     const byDate = new Map<string, ComputedBet[]>();
-    for (const b of filtered) {
+    for (const b of visible) {
       if (b.result === 'Pending') {
         pending.push(b);
       } else {
@@ -90,14 +98,14 @@ export function BetLogView({
       return { date, items, wins, net };
     });
     return { pendingBets: pending, dayGroups: groups };
-  }, [filtered]);
+  }, [visible]);
 
   const selectedBet = useMemo(
-    () => filtered.find((b) => b.id === selectedId) ?? filtered[0] ?? null,
-    [filtered, selectedId],
+    () => visible.find((b) => b.id === selectedId) ?? visible[0] ?? null,
+    [visible, selectedId],
   );
 
-  const pendingRisk = pendingBets.reduce((s, b) => s + b.betAmount, 0);
+  const pendingRisk = pendingBets.reduce((s, b) => s + (b.isFreebet ? 0 : b.betAmount), 0);
   const pendingToWin = pendingBets.reduce((s, b) => s + b.toWin, 0);
 
   function selectBet(id: string) {
@@ -401,6 +409,13 @@ export function BetLogView({
         </div>
       </div>
 
+      {pageCount > 1 && (
+        <nav aria-label="Páginas del Bet Log" className="flex items-center justify-between gap-2 text-sm">
+          <button className="bj-btn-secondary" disabled={current === 0} onClick={() => setPage(current - 1)}>Anterior</button>
+          <span aria-live="polite">Página {current + 1} de {pageCount} · {filtered.length} apuestas</span>
+          <button className="bj-btn-secondary" disabled={current + 1 === pageCount} onClick={() => setPage(current + 1)}>Siguiente</button>
+        </nav>
+      )}
       {/* BETJOURNAL MASTER-DETAIL CARDS VIEW */}
       {viewMode === 'cards' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -411,7 +426,7 @@ export function BetLogView({
               <div className="bj-card overflow-hidden">
                 <div className="px-4 py-3 bg-pending-soft border-b border-pending/20 flex items-center justify-between gap-2">
                   <div>
-                    <div className="font-display font-bold text-sm text-ink">Abiertas</div>
+                    <div className="font-display font-bold text-sm text-ink">Abiertas{pageCount > 1 ? ' en esta página' : ''}</div>
                     <div className="text-xs text-pending font-medium">
                       {pendingBets.length} apuesta(s) · {formatCurrency(pendingRisk)} en juego
                     </div>
@@ -460,7 +475,7 @@ export function BetLogView({
                         {formatDayHeading(group.date)}
                       </div>
                       <div className="text-xs text-muted">
-                        {group.items.length} apuesta(s) · {group.wins} ganada(s)
+                        {pageCount > 1 ? 'En esta página · ' : ''}{group.items.length} apuesta(s) · {group.wins} ganada(s)
                       </div>
                     </div>
                     <div className="num text-sm font-bold">
@@ -542,7 +557,7 @@ export function BetLogView({
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((b) => (
+                {visible.map((b) => (
                   <tr
                     key={b.id}
                     className={`bj-row-divider hover:bg-paper-2/50 transition-colors ${

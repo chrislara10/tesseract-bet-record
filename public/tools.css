@@ -1,0 +1,36 @@
+* { box-sizing: border-box }
+:root { color-scheme: dark; font: 16px/1.6 system-ui, sans-serif; color: #d6e0f0; background: #0a1628 }
+body { margin: auto; width: min(92%, 900px) }
+header, nav, aside, header a { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+header, aside { justify-content: space-between; padding: 22px 0 }
+header, footer { border-bottom: 1px solid #293d59 }
+a, button { color: #86beff; font-weight: 600; text-decoration: none }
+a:hover, button:hover { text-decoration: underline }
+header a:first-child, aside strong { font-size: 1.2rem; color: white }
+nav { margin: 24px 0 38px; gap: 6px }
+nav a { font-size: .92rem; padding: 9px 12px; color: #becde2; border-radius: 9px }
+nav a[aria-current] { background: #183c70; color: white }
+small { font-weight: 700; letter-spacing: .08em; color: #83baff; text-transform: uppercase }
+h1, h2 { line-height: 1.15; color: white; letter-spacing: -.035em; margin: 10px 0 }
+h1 { font-size: clamp(2rem,5vw,3.1rem); max-width: 26ch }
+h2 { margin-top: 32px; font-size: 1.35rem }
+p { margin: 8px 0; max-width: 74ch }
+section, aside { margin-top: 28px; border: 1px solid #304664; border-radius: 20px; padding: clamp(16px,3vw,32px); background: #111f38 }
+section { display: grid; grid-template-columns: 1fr 1fr; gap: 24px }
+label { display: block; font-weight: 600; font-size: .94rem }
+input, select { width: 100%; font: inherit; font-size: 1.1rem; background: #0a1628; border: 1px solid #50698a; border-radius: 9px; padding: 11px; margin: 6px 0 16px }
+button { border: 0; padding: 6px 0; background: none; font: inherit; cursor: pointer }
+output { padding: 24px; border-radius: 14px; background: linear-gradient(125deg,#16376b,#202b56); display: grid; align-content: center; gap: 12px; overflow-wrap: anywhere }
+output strong { display: block; color: white; font-size: 1.2rem; font-variant-numeric: tabular-nums }
+output span:first-child strong { font-size: clamp(2rem,5vw,3rem); letter-spacing: -.035em }
+.note, footer { font-size: .88rem; color: #a3b3c9 }
+article { margin: 44px 0 }
+aside a { padding: 12px 18px; background: #075bdf; color: white; border-radius: 10px }
+footer { padding: 30px 0 }
+:focus-visible { outline: 3px solid #8ac6ff; outline-offset: 3px }
+@media(max-width: 650px) {
+  section { grid-template-columns: 100%; gap: 14px }
+  nav { margin: 14px 0 24px }
+  nav a { padding: 9px 7px }
+  header a { font-size: .88rem }
+}

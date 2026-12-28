@@ -1,6 +1,8 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
+  runTransaction,
   doc,
   getDoc,
   onSnapshot,
@@ -188,13 +190,17 @@ export function subscribeUserBets(
 ): Unsubscribe {
   if (!db) return () => {};
   const colRef = collection(db, 'users', uid, 'bets');
+  let rows: Bet[] = [];
+  const compare = (a: Bet,b: Bet) => a.betDate.localeCompare(b.betDate) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   return onSnapshot(
     colRef,
     (snapshot) => {
-      const rows: Bet[] = snapshot.docs.map((d) => {
+      const changes = snapshot.docChanges();
+      const changed = new Set(changes.map(c => c.doc.id));
+      const additions: Bet[] = changes.filter(c => c.type !== 'removed').map(({doc:d}) => {
         const raw = d.data();
         return {
-          id: (raw.id as string) || d.id,
+          id: d.id,
           bankrollId: typeof raw.bankrollId === 'string' ? raw.bankrollId : 'default',
           betDate: String(raw.betDate || ''),
           sportsbook: String(raw.sportsbook || ''),
@@ -202,7 +208,7 @@ export function subscribeUserBets(
           betType: String(raw.betType || ''),
           team: String(raw.team || ''),
           betAmount: Number(raw.betAmount || 0),
-          odds: Number(raw.odds || -110),
+          odds: Number(raw.odds ?? 0),
           result: (raw.result as Bet['result']) || 'Pending',
           gameState: String(raw.gameState || 'Pregame'),
           betCategory: String(raw.betCategory || 'Straight'),
@@ -223,7 +229,15 @@ export function subscribeUserBets(
           isFreebet: typeof raw.isFreebet === 'boolean' ? raw.isFreebet : undefined,
         };
       });
-      rows.sort((a, b) => a.betDate.localeCompare(b.betDate));
+      additions.sort(compare);
+      const merged: Bet[] = [];
+      let i = 0;
+      for (const row of rows) {
+        if (changed.has(row.id)) continue;
+        while (i < additions.length && compare(additions[i], row) < 0) merged.push(additions[i++]);
+        merged.push(row);
+      }
+      rows = merged.concat(additions.slice(i));
       onData(rows);
     },
     (err) => onError?.(err),
@@ -276,9 +290,27 @@ export function subscribeUserRef(
 ): Unsubscribe {
   if (!db) return () => {};
   const refDoc = doc(db, 'users', uid, 'config', 'ref');
-  return onSnapshot(refDoc, (snap) => {
+  let latest: RefData | undefined;
+  let exists = false;
+  let ledger: BankrollTransaction[] | undefined;
+  let ready = false;
+  const emit = () => {
+    if (latest && ready) onData({ ...latest, transactions: ledger ?? latest.transactions }, exists);
+  };
+  const stopLedger = onSnapshot(doc(db, 'users', uid, 'config', 'movements'), snap => {
+    ledger = snap.data()?.transactions;
+    ready = true;
+    emit();
+  }, () => {
+    // Old deployments still read config/ref until the new rules are published.
+    ready = true;
+    emit();
+  });
+  const stopRef = onSnapshot(refDoc, (snap) => {
+    exists = snap.exists();
     if (!snap.exists()) {
-      onData({ ...defaultRef, onboarded: false }, false);
+      latest = { ...defaultRef, onboarded: false };
+      emit();
       return;
     }
     const raw = snap.data();
@@ -296,8 +328,7 @@ export function subscribeUserRef(
       raw.currency === 'MXN' || raw.currency === 'USD' || raw.currency === 'EUR'
         ? raw.currency
         : undefined;
-    onData(
-      {
+    latest = {
         sportsbooks: Array.isArray(raw.sportsbooks) ? raw.sportsbooks : defaultRef.sportsbooks,
         leagues: Array.isArray(raw.leagues) ? raw.leagues : defaultRef.leagues,
         betTypes: Array.isArray(raw.betTypes) ? raw.betTypes : defaultRef.betTypes,
@@ -314,15 +345,43 @@ export function subscribeUserRef(
         transactions,
         // Keep the 1,765-team static catalog bundled locally to keep Firestore docs tiny (~1 KB)
         teamsByLeague: defaultRef.teamsByLeague,
-      },
-      true,
-    );
+    };
+    emit();
+  });
+  return () => { stopLedger(); stopRef(); };
+}
+
+function ledgerPayload(transactions: BankrollTransaction[]) {
+  if (transactions.length > 500) throw new Error('Límite de movimientos');
+  return { transactions: transactions.map(({note,...t}) => note ? {...t,note} : t), updatedAt: serverTimestamp() };
+}
+
+// Read the latest ledger inside the transaction to preserve concurrent edits from other devices.
+export async function changeMovement(uid: string, change: BankrollTransaction | string) {
+  if (!db) throw new Error('Sin conexión');
+  const ledger = doc(db,'users',uid,'config','movements');
+  const config = doc(db,'users',uid,'config','ref');
+  await runTransaction(db, async tx => {
+    const current = await tx.get(ledger);
+    const legacy = current.exists() ? undefined : await tx.get(config);
+    const rows: BankrollTransaction[] = current.data()?.transactions ?? legacy?.data()?.transactions ?? [];
+    const id = typeof change === 'string' ? change : change.id;
+    const next = rows.filter(t => t.id !== id);
+    if (typeof change !== 'string') next.push(change);
+    tx.set(ledger, ledgerPayload(next));
+    if (legacy?.data()?.transactions) {
+      tx.update(config, { transactions: deleteField(), updatedAt: serverTimestamp() });
+    }
   });
 }
 
 export async function saveUserRef(uid: string, ref: RefData): Promise<void> {
   if (!db) return;
   const refDoc = doc(db, 'users', uid, 'config', 'ref');
+  await setDoc(refDoc, refPayload(ref), { merge: true });
+}
+
+function refPayload(ref: RefData) {
   const payload: Record<string, unknown> = {
     sportsbooks: ref.sportsbooks,
     leagues: ref.leagues,
@@ -338,8 +397,31 @@ export async function saveUserRef(uid: string, ref: RefData): Promise<void> {
   if (ref.preferredSportsbook) payload.preferredSportsbook = ref.preferredSportsbook;
   if (ref.bankrollPrefs) payload.bankrollPrefs = ref.bankrollPrefs;
   if (ref.currency) payload.currency = ref.currency;
-  if (Array.isArray(ref.transactions)) payload.transactions = ref.transactions;
-  await setDoc(refDoc, payload);
+  return payload;
+}
+
+// All changes succeed together. Firestore rejects oversized requests without partial deletes.
+export async function replaceUserBets(
+  uid: string, old: Bet[], next: Bet[], ref: RefData, expectedMovements: BankrollTransaction[] = [],
+) {
+  if (!db || (!next.length && !old.length && !ref.bankrolls)) throw new Error('Importación no disponible');
+  const bets = collection(db, 'users', uid, 'bets');
+  const ledger = doc(db, 'users', uid, 'config', 'movements');
+  const config = doc(db, 'users', uid, 'config', 'ref');
+  await runTransaction(db, async tx => {
+    const current = await tx.get(ledger);
+    const source = current.exists() ? current : await tx.get(config);
+    const movements: BankrollTransaction[] = source.data()?.transactions ?? [];
+    // Movements are immutable. New IDs indicate a concurrent add, delete or restore.
+    if (movements.length !== expectedMovements.length ||
+        movements.some((m,i) => m.id !== expectedMovements[i].id)) {
+      throw new Error('Movimientos modificados en otro dispositivo.');
+    }
+    for (const bet of old) tx.delete(doc(bets, bet.id));
+    for (const bet of next) tx.set(doc(bets, bet.id), sanitizeBetForFirestore(bet));
+    tx.set(ledger, ledgerPayload(ref.transactions ?? []));
+    tx.set(config, refPayload(ref));
+  });
 }
 
 export interface GlobalSportsCatalog {

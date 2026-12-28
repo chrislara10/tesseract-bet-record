@@ -110,10 +110,7 @@ export function InfoModal({ tab, onChangeTab, onClose }: InfoModalProps) {
                 usuario puede leer ni modificar tus registros.
               </p>
               <p>
-                <strong className="text-ink">Escaneo de boletos:</strong> las capturas procesadas con
-                OCR local nunca salen de tu navegador. Cuando utilizas IA Visión, las imágenes se
-                envían con retención desactivada (<code>store: false</code>) exclusivamente para
-                extraer los datos del boleto.
+                <strong className="text-ink">Escaneo de boletos:</strong> IA Visión envía la captura a Google Gemini para extraer los datos del ticket. El tratamiento y la conservación dependen de las condiciones de Google. Oculta datos personales y verifica los campos antes de guardar. El OCR local procesa la imagen en tu navegador. Consulta las <a className="text-accent-hi" href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener noreferrer">condiciones de Gemini</a>.
               </p>
               <p>
                 <strong className="text-ink">Pagos:</strong> las suscripciones PRO se procesan

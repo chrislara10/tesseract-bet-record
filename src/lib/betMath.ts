@@ -2,7 +2,7 @@ import type { Bet, ComputedBet, CurrencyCode, RefData } from '../types/bet';
 
 /**
  * American odds to implied break-even probability (Excel AG/AH/AI formula).
- * Returns null for invalid odds (0 or between -100 and 100 exclusive).
+ * Returns null for missing, zero or non-finite odds.
  */
 export function impliedProbability(odds: number | null | undefined): number | null {
   if (odds == null || !Number.isFinite(odds) || odds === 0) return null;

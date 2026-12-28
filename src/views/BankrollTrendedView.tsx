@@ -33,7 +33,7 @@ interface BankrollTrendedViewProps {
   bets: ComputedBet[];
   refData: RefData;
   transactions?: BankrollTransaction[];
-  onAddTransaction?: (tx: Omit<BankrollTransaction, 'id' | 'bankrollId'>) => void;
+  onAddTransaction?: (tx: Omit<BankrollTransaction, 'id' | 'bankrollId'>) => boolean;
   onDeleteTransaction?: (id: string) => void;
 }
 
@@ -117,13 +117,14 @@ export function BankrollTrendedView({
     const amount = Number(txAmount);
     const book = txBook || refData.sportsbooks[0]?.name || '';
     if (!book || !Number.isFinite(amount) || amount <= 0) return;
-    onAddTransaction?.({
+    const accepted = onAddTransaction?.({
       date: txDate || new Date().toISOString().slice(0, 10),
       sportsbook: book,
       type: txType,
       amount: Number(amount.toFixed(2)),
-      note: txNote.trim() || undefined,
+      ...(txNote.trim() ? { note: txNote.trim() } : {}),
     });
+    if (!accepted) return;
     setTxAmount('');
     setTxNote('');
   }

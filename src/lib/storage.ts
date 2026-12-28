@@ -85,8 +85,9 @@ export function setPreferredSportsbook(name: string): void {
 }
 
 export function getSeedState(): AppState {
-  // Deep clone so mutations never touch the imported JSON module
-  return JSON.parse(JSON.stringify(seedData)) as AppState;
+  const { teamsByLeague, ...settings } = seedData.ref;
+  // Catalog updates replace the affected lists. Reuse the immutable bundled catalog.
+  return { bets: structuredClone(seedData.bets), ref: { ...structuredClone(settings), teamsByLeague } } as AppState;
 }
 
 export function loadState(): AppState {
@@ -109,11 +110,14 @@ export function loadState(): AppState {
   }
 }
 
-export function saveState(state: AppState): void {
+export function saveState(state: AppState): boolean {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const {teamsByLeague, ...preferences} = state.ref;
+    const ref = teamsByLeague === seedData.ref.teamsByLeague ? preferences : state.ref;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ bets: state.bets, ref }));
+    return true;
   } catch {
-    // Ignore quota errors in private browsing
+    return false;
   }
 }
 

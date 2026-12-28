@@ -84,3 +84,30 @@ describe('excelIO — real .xlsx import', () => {
     expect(restored.ref.transactions?.[0].bankrollId).toBe('br-nba');
   });
 });
+
+it.each(['a,b\n1,2', 'BetDate,Sportsbook,Amount,Odds\n2026-01-02,A,100,', 'BetDate,Sportsbook,Amount,Odds\n2026-01-02,A,100,120\n2026-02-30,A,10,120'])('rejects unsafe replacements %s', csv => {
+  expect(() => parseWorkbookBuffer(new TextEncoder().encode(csv).buffer, seed.ref)).toThrow();
+});
+
+it('restores Freebets, separate balances and all eight reports', () => {
+  const bets = ['default','second'].map(bankrollId => ({
+    ...seed.bets[0], bankrollId, isFreebet: true, betAmount: 100, result: 'Loss' as const,
+  }));
+  const bankrolls = bets.map((b,i) => ({
+    id: b.bankrollId, name: 'Perfil '+i, createdAt: '2026-01-01',
+    sportsbooks: [{name:b.sportsbook,startingBalance:1000+i}],
+  }));
+  const wb = buildWorkbook({bets,ref:{...seed.ref,bankrolls}});
+  const restored = parseWorkbookBuffer(XLSX.write(wb,{type:'array',bookType:'xlsx'}),seed.ref);
+  expect(restored.bets.map(b => b.isFreebet)).toEqual([true,true]);
+  expect(restored.ref.bankrolls).toEqual(bankrolls);
+  expect(XLSX.utils.sheet_to_json<Record<string,number>>(wb.Sheets['Bet Log']).map(b=>b['Ending Total Bankroll'])).toEqual([1000,1001]);
+  expect(wb.SheetNames).toEqual(expect.arrayContaining(['Bet Log','Summary','Bankroll_Trended','League_Trended','Team_Comp','Tag_Comp','Team_Comp_Trended','REF']));
+});
+
+it('distinguishes an empty movement backup from a CSV without a ledger', () => {
+  const wb = buildWorkbook({ ...seed, ref: {...seed.ref,transactions:[]} });
+  expect(parseWorkbookBuffer(XLSX.write(wb,{type:'array',bookType:'xlsx'}),seed.ref).ref.transactions).toEqual([]);
+  const csv = new TextEncoder().encode('Date,Sportsbook,Amount,Odds\n2026-12-01,A,10,120');
+  expect(parseWorkbookBuffer(csv.buffer,seed.ref).ref.transactions).toBeUndefined();
+});

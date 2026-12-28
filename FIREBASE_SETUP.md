@@ -1,6 +1,6 @@
 # Guía rápida: Lanzar VaultKeeper (`vaultkeeper.bet`) gratis (\$0) para tus amigos
 
-Todo corre en el **plan Spark gratuito de Firebase (\$0/mes, sin tarjeta)** + **capa gratuita de Google AI Studio** para el escáner con Gemini 4.
+La beta funciona con Firebase Spark y OCR local. El proxy de IA y Stripe requieren Cloud Functions en Blaze y pueden generar cargos. El proyecto vaultkeeperbet conserva su proxy desplegado. En proyectos nuevos sin VITE_FUNCTIONS_URL se usa el modo local.
 
 ## 1. Crear tu proyecto en Firebase (2 minutos)
 1. Entra a https://console.firebase.google.com y crea un proyecto (plan **Spark** gratis).
@@ -16,10 +16,12 @@ Todo corre en el **plan Spark gratuito de Firebase (\$0/mes, sin tarjeta)** + **
    Copy-Item .env.example .env.local
    ```
 2. Pega tus 6 valores `VITE_FIREBASE_*` en `.env.local`.
-3. *(Opcional)* Obtén tu API Key gratuita de Gemini en https://aistudio.google.com/apikey y pégala en `VITE_GEMINI_API_KEY` (o déjala vacía para que cada amigo pegue la suya en el modal de **Escanear**).
+3. Para usar Gemini en modo local, introduce una clave personal en el escáner. Se conserva en memoria hasta recargar la página. Nunca incluyas una clave privada en variables del frontend. Si publicaste una clave anteriormente, revócala y reemplázala.
+
+En instalaciones existentes, publica primero las reglas de Firestore que permiten el documento privado `users/{uid}/config/movements`. Después publica las funciones y el cliente. Recarga las pestañas abiertas antes de editar movimientos para evitar escrituras desde versiones anteriores.
 
 ## 3. Subir las reglas privadas y publicar la app en Spark (\$0)
-Las reglas en `firestore.rules` bloquean estrictamente el acceso cruzado: **cada usuario solo puede leer y escribir `users/{su_uid}/bets/*` y `users/{su_uid}/config/ref`**, limitan el plan gratis a **máx. 2 bankrolls**, y bloquean en cliente `plan`, `stripeCustomerId`, `subscriptionStatus` y `usage/{YYYY-MM}`.
+Las reglas en `firestore.rules` bloquean estrictamente el acceso cruzado: **cada usuario solo puede leer y escribir `users/{su_uid}/bets/*` y `users/{su_uid}/config/ref`**, limitan el plan gratis a **1 Bankroll o 2 para fundadores**, y bloquean en cliente `plan`, `stripeCustomerId`, `subscriptionStatus` y `usage/{YYYY-MM}`.
 
 ```powershell
 npx -y firebase-tools@latest login
@@ -49,5 +51,6 @@ Cuando valides con tus amigos y quieras monetizar (plan Blaze pago por uso):
    npx -y firebase-tools@latest functions:secrets:set STRIPE_SECRET_KEY
    npx -y firebase-tools@latest functions:secrets:set STRIPE_WEBHOOK_SECRET
    npx -y firebase-tools@latest functions:secrets:set STRIPE_PRO_PRICE_ID
+   npx -y firebase-tools@latest functions:secrets:set STRIPE_PRO_ANNUAL_PRICE_ID
    ```
 3. Despliega `functions` (`scanBetSlip`, `createCheckoutSession`, `stripeWebhook`), pega la URL base en `VITE_FUNCTIONS_URL` dentro de `.env.local` y vuelve a correr `npm run build` + `firebase deploy --only hosting`.

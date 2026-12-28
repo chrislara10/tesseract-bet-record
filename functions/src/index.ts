@@ -5,6 +5,7 @@ import { onRequest } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import { GoogleGenAI } from '@google/genai';
 import Stripe from 'stripe';
+import { applyBillingEvent } from './billing';
 
 initializeApp();
 const db = getFirestore();
@@ -567,29 +568,6 @@ export const createCheckoutSession = onRequest(
   },
 );
 
-async function updatePlanByCustomerId(
-  customerId: string,
-  plan: 'free' | 'pro',
-  subscriptionStatus: string,
-): Promise<void> {
-  if (!customerId) return;
-  const snap = await db
-    .collection('users')
-    .where('stripeCustomerId', '==', customerId)
-    .limit(1)
-    .get();
-  if (!snap.empty) {
-    await snap.docs[0].ref.set(
-      {
-        plan,
-        subscriptionStatus,
-        updatedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true },
-    );
-  }
-}
-
 /**
  * Stripe Webhook: promotes user to VaultKeeper PRO on paid checkout completion,
  * syncs subscription status changes, and downgrades on cancel/non-payment.
@@ -612,66 +590,13 @@ export const stripeWebhook = onRequest(
       return;
     }
 
-    // Idempotency guard: ignore duplicate webhook deliveries
-    const eventRef = db.doc(`stripe_events/${event.id}`);
     try {
-      await eventRef.create({
-        type: event.type,
-        processedAt: FieldValue.serverTimestamp(),
-      });
-    } catch {
-      res.status(200).json({ received: true, duplicate: true });
-      return;
+      const outcome = await applyBillingEvent(db, stripe, event, FieldValue.serverTimestamp());
+      res.status(200).json({ received: true, outcome });
+    } catch (error) {
+      console.error('stripeWebhook', event.id, error);
+      res.status(500).send('Retry later');
     }
-
-    if (
-      event.type === 'checkout.session.completed' ||
-      event.type === 'checkout.session.async_payment_succeeded'
-    ) {
-      const session = event.data.object as Stripe.Checkout.Session;
-      const uid = session.client_reference_id || session.metadata?.uid;
-      if (uid && session.payment_status === 'paid') {
-        await db.doc(`users/${uid}`).set(
-          {
-            plan: 'pro',
-            stripeCustomerId: String(session.customer || ''),
-            subscriptionStatus: 'active',
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true },
-        );
-      }
-    } else if (event.type === 'customer.subscription.updated') {
-      const sub = event.data.object as Stripe.Subscription;
-      const customerId = String(sub.customer || '');
-      const isProActive = sub.status === 'active' || sub.status === 'trialing';
-      await updatePlanByCustomerId(customerId, isProActive ? 'pro' : 'free', sub.status);
-    } else if (event.type === 'invoice.payment_failed') {
-      const invoice = event.data.object as Stripe.Invoice;
-      const customerId = String(invoice.customer || '');
-      if (customerId) {
-        const snap = await db
-          .collection('users')
-          .where('stripeCustomerId', '==', customerId)
-          .limit(1)
-          .get();
-        if (!snap.empty) {
-          await snap.docs[0].ref.set(
-            {
-              subscriptionStatus: 'past_due',
-              updatedAt: FieldValue.serverTimestamp(),
-            },
-            { merge: true },
-          );
-        }
-      }
-    } else if (event.type === 'customer.subscription.deleted') {
-      const sub = event.data.object as Stripe.Subscription;
-      const customerId = String(sub.customer || '');
-      await updatePlanByCustomerId(customerId, 'free', 'canceled');
-    }
-
-    res.status(200).json({ received: true });
   },
 );
 
@@ -767,6 +692,7 @@ export const deleteMyAccount = onRequest(
     }
 
     try {
+      await db.collection('stripe_links').doc(uid).delete();
       await db.recursiveDelete(userRef);
       await authAdmin.deleteUser(uid);
       res.status(200).json({ deleted: true });

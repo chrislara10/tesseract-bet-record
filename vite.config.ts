@@ -1,11 +1,14 @@
+import { publicPages } from './scripts/publicPages';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), publicPages()],
+  optimizeDeps: { include: ['xlsx'] },
   build: {
     rollupOptions: {
+      input: { main: 'index.html', calculator: 'src/calculator.ts' },
       output: {
         manualChunks(id) {
           if (id.includes('src/data/seedData.json')) return 'seed-data';

@@ -26,7 +26,7 @@ export const isFirebaseConfigured = Boolean(
 
 export const FUNCTIONS_BASE_URL =
   (import.meta.env.VITE_FUNCTIONS_URL as string | undefined)?.trim() ||
-  (isFirebaseConfigured && firebaseConfig.projectId
+  (isFirebaseConfigured && firebaseConfig.projectId === 'vaultkeeperbet'
     ? `https://us-central1-${firebaseConfig.projectId.trim()}.cloudfunctions.net`
     : '');
 

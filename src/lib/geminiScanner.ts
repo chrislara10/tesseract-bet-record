@@ -7,7 +7,7 @@ import {
   type ParsedBetSlip,
 } from './ocrParser';
 
-const GEMINI_KEY_STORAGE = 'bettracker.gemini_api_key';
+
 export const GEMINI_VISION_MODEL = 'gemini-4-hydrogen';
 const GEMINI_FALLBACK_MODELS = [
   'gemini-3.8-flash',
@@ -69,25 +69,13 @@ export class InvalidSlipImageError extends Error {
   }
 }
 
+let personalKey = '';
 export function getGeminiApiKey(): string {
-  try {
-    const saved = localStorage.getItem(GEMINI_KEY_STORAGE)?.trim();
-    if (saved) return saved;
-  } catch {
-    // ignore storage errors
-  }
-  const envKey = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim();
-  return envKey || '';
+  return personalKey;
 }
 
 export function setGeminiApiKey(key: string): void {
-  try {
-    const clean = key.trim();
-    if (clean) localStorage.setItem(GEMINI_KEY_STORAGE, clean);
-    else localStorage.removeItem(GEMINI_KEY_STORAGE);
-  } catch {
-    // ignore storage errors
-  }
+  personalKey = key.trim();
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -425,9 +413,8 @@ export async function scanBetSlipViaProxy(
   ref: RefData,
 ): Promise<ParsedBetSlip> {
   const { data, mimeType } = await fileToBase64(file);
-  const baseUrl =
-    FUNCTIONS_BASE_URL.replace(/\/$/, '') ||
-    'https://us-central1-vaultkeeperbet.cloudfunctions.net';
+  const baseUrl = FUNCTIONS_BASE_URL.replace(/\/$/, '');
+  if (!baseUrl) throw new Error('El proxy de IA no está configurado.');
 
   const res = await fetch(`${baseUrl}/scanBetSlip`, {
     method: 'POST',

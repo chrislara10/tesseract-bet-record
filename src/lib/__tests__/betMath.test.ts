@@ -239,3 +239,9 @@ describe('betMath — exact parity with SportsbookScout Bet Tracker v10.xlsx', (
     expect(formatCurrency(-300, false, currencySymbolFor('EUR'))).toBe('-€300.00');
   });
 });
+
+it('distinguishes absent odds from valid quotes', () => {
+  expect(impliedProbability(undefined)).toBeNull();
+  expect(impliedProbability(0)).toBeNull();
+  expect(impliedProbability(100)).toBe(0.5);
+});
