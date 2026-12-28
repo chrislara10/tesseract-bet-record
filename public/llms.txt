@@ -1,29 +1,29 @@
 # VaultKeeper
 
-> VaultKeeper (`vaultkeeper.bet`) es una aplicación web y PWA privada en español para el control de Bankroll y registro de apuestas deportivas con escáner de boletos mediante IA Visión, respaldo OCR local en el navegador y compatibilidad con Excel.
+> VaultKeeper (`vaultkeeper.bet`) es un diario privado en español para el control de Bankroll y registro de apuestas deportivas con escáner de tickets con IA, calculadoras gratuitas y compatibilidad con Excel.
 
 VaultKeeper es una herramienta personal de analítica deportiva y disciplina financiera. No opera como casa de apuestas, no capta depósitos de juego ni vende pronósticos deportivos.
 
 **Capacidades verificadas:**
-- **Escáner híbrido de tickets (IA Visión + OCR local):** extrae automáticamente `Odds`, monto apostado, ganancia potencial (`toWin`), mercado (`Moneyline`, `Spread`, totales, props) y selecciones en apuestas simples, Parlays, Same Game Parlay (SGP) y `Freebet` (SNR). IA Visión envía la captura a Google Gemini para extraer los datos del ticket. El tratamiento y la conservación dependen de las condiciones de Google. Oculta datos personales y verifica los campos antes de guardar. El OCR local procesa la imagen en tu navegador.
-- **Control real de Bankroll multi-divisa (`MXN`, `USD`, `EUR`):** seguimiento de depósitos, retiros, bonos y saldo actual por sportsbook, más cálculo automático de unidad fija (`Flat Unit Stake`).
-- **8 vistas analíticas con paridad Excel:** `Summary` (calendario mensual de ganancias y rachas), `Bet Log` (tarjetas y tabla tipo hoja de cálculo), `Bankroll`, `League`, `Teams`, `Tags`, `Team Trends` y `Ajustes`, con importación y exportación directa en `.xlsx` y `.csv`.
-- **Métricas profesionales:** `ROI`, `CLV` (*Closing Line Value*), `Hold %`, estados `Win` / `Loss` / `Push` / `Pending`, ventanas móviles de 7 y 30 días y tarjetas compartibles 9:16 y 4:5.
-- **Privacidad y modo demo local:** aislamiento estricto por usuario autenticado y opción de modo demo 100% local en el navegador sin crear cuenta.
+- **Escáner de tickets con IA:** extrae `Odds`, monto apostado, ganancia potencial, mercado (`Moneyline`, `Spread`, totales, props) y selecciones en apuestas simples, Parlays y `Freebet`. Envía la captura a Google Gemini para llenar los campos por ti (el tratamiento de imágenes sigue las condiciones de Google; oculta datos personales y confirma los datos antes de guardar) e incluye lectura local en el navegador cuando estás sin conexión.
+- **Control real de Bankroll multi-divisa (`MXN`, `USD`, `EUR`):** seguimiento de depósitos, retiros, bonos y saldo disponible por sportsbook, más cálculo automático de unidad fija.
+- **8 vistas analíticas compatibles con Excel:** `Summary` (calendario mensual de ganancias y rachas), `Bet Log` (tarjetas y tabla tipo hoja de cálculo), `Bankroll`, `League`, `Teams`, `Tags`, `Team Trends` y `Ajustes`, con importación y descarga directa en `.xlsx` y `.csv`.
+- **Métricas clave:** `ROI`, `CLV` (*Closing Line Value*), estados `Win` / `Loss` / `Push` / `Pending`, ventanas de 7 y 30 días y tarjetas compartibles 9:16 y 4:5.
+- **Privacidad y modo demo sin cuenta:** aislamiento estricto por usuario autenticado y modo demo inmediato en el navegador sin registro.
 
 **Planes y precios:**
-- **Plan Gratis ($0 MXN):** registro manual ilimitado, importación/exportación `.xlsx` y `.csv`, las 8 vistas analíticas, 10 escaneos con IA durante los primeros 30 días (3 escaneos/mes recurrentes después) y 1 Bankroll activo (2 Bankrolls de por vida para cuentas registradas antes del 1 de enero de 2027). Sin tarjeta.
+- **Plan Gratis ($0 MXN):** registro manual ilimitado, importación/exportación `.xlsx` y `.csv`, las 8 vistas analíticas, 10 escaneos con IA durante los primeros 30 días (3 escaneos/mes después) y 1 Bankroll activo (2 Bankrolls de por vida para cuentas registradas antes del 1 de enero de 2027). Sin tarjeta.
 - **VaultKeeper PRO ($129 MXN/mes o $999 MXN/año):** hasta 500 escaneos con IA al mes, escaneo en lote de hasta 5 capturas simultáneas y Bankrolls activos ilimitados. Gestión y cancelación vía Stripe.
 
 ## Enlaces principales
 
-- [VaultKeeper — Portada, Demo Local e Inicio de Sesión](https://vaultkeeper.bet/): Aplicación principal, comparativa frente a hojas de Excel, precios y acceso inmediato.
+- [VaultKeeper — Portada, Demo sin Cuenta e Inicio de Sesión](https://vaultkeeper.bet/): Aplicación principal, comparativa frente a hojas de Excel, precios y acceso inmediato.
 - [Soporte oficial VaultKeeper](mailto:soporte@vaultkeeper.bet): Atención directa para dudas técnicas, cuentas o suscripción PRO.
 
 ## Herramientas gratuitas
 
-- [ROI de apuestas](https://vaultkeeper.bet/calculadora-roi-apuestas/)
-- [Bankroll](https://vaultkeeper.bet/calculadora-bankroll/)
-- [Conversor de cuotas](https://vaultkeeper.bet/calculadora-cuotas/)
-- [CLV](https://vaultkeeper.bet/calculadora-clv/)
-- [Metodología](https://vaultkeeper.bet/metodologia/)
+- [Calculadora de ROI de apuestas](https://vaultkeeper.bet/calculadora-roi-apuestas/): Calcula rendimiento neto sobre el total apostado.
+- [Calculadora de Bankroll y unidad fija](https://vaultkeeper.bet/calculadora-bankroll/): Convierte tu porcentaje de riesgo en monto por unidad.
+- [Conversor de cuotas](https://vaultkeeper.bet/calculadora-cuotas/): Convierte `Odds` americanos y decimales con probabilidad implícita.
+- [Calculadora de CLV](https://vaultkeeper.bet/calculadora-clv/): Compara tu cuota tomada frente a la cuota de cierre.
+- [Metodología de cálculo](https://vaultkeeper.bet/metodologia/): Criterios matemáticos de liquidación, `Bankroll`, `CLV` y exportación Excel.

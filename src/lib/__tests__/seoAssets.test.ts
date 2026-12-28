@@ -167,5 +167,10 @@ describe('index.html metadata, JSON-LD, CSP, and pre-hydration HTML', () => {
       expect(bodyHtml).toContain(String(quota));
       expect(llms).toContain(String(quota));
     }
+
+    expect(bodyHtml).toContain('1. Escanea tickets con IA');
+    for (const jargon of ['IA Visión', 'u OCR', 'Flat Unit Stake', 'toWin', 'Web + PWA']) {
+      expect(bodyHtml).not.toContain(jargon);
+    }
   });
 });

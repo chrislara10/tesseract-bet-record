@@ -52,7 +52,7 @@ describe('AuthGate unified public landing', () => {
 
     const googleBtn = buttons.find((b) => b.includes('Continuar con Google')) ?? '';
     const submitBtn = buttons.find((b) => b.includes('type="submit"')) ?? '';
-    const demoBtn = buttons.find((b) => b.includes('modo demo local')) ?? '';
+    const demoBtn = buttons.find((b) => b.includes('modo demo')) ?? '';
 
     expect(googleBtn).toMatch(/\bdisabled=/i);
     expect(submitBtn).toMatch(/\bdisabled=/i);
@@ -77,7 +77,7 @@ describe('AuthGate unified public landing', () => {
     for (const label of [
       '¿Olvidaste tu contraseña?',
       '¿Primera vez aquí?',
-      'modo demo local',
+      'modo demo',
       '>Privacidad<',
     ]) {
       const matching = buttons.filter((b) => b.includes(label));
@@ -85,6 +85,23 @@ describe('AuthGate unified public landing', () => {
       for (const btn of matching) {
         expect(btn).toMatch(/bj-btn-(primary|secondary)|min-h-\[(3[2-9]|4\d)px\]/);
       }
+    }
+  });
+
+  it('uses buyer-centric copy ("Escanea tickets con IA") and strips internal technical jargon', () => {
+    const html = renderToStaticMarkup(<AuthGate onContinueDemo={vi.fn()} />);
+    expect(html).toContain('1. Escanea tickets con IA');
+    expect(html).toContain('VaultKeeper es un diario privado de apuestas deportivas');
+    for (const jargon of [
+      'IA Visión',
+      'u OCR',
+      'respaldo OCR',
+      'Flat Unit Stake',
+      'toWin',
+      'Web + PWA',
+      '(sin nube)',
+    ]) {
+      expect(html).not.toContain(jargon);
     }
   });
 });

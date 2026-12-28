@@ -86,6 +86,16 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
 
   const authBusy = loading || authInitializing;
 
+  function getEntrySource(): string {
+    if (typeof window === 'undefined') return 'direct';
+    return window.location.hash === '#registro' ? 'calculator_cta' : 'landing';
+  }
+
+  function handleStartDemo(placement: string) {
+    trackEvent('demo_started', { placement, source: getEntrySource() });
+    onContinueDemo();
+  }
+
   function selectAuthMode(nextMode: 'login' | 'register') {
     setMode(nextMode);
     setError('');
@@ -120,7 +130,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
     setLoading(true);
     try {
       await signInWithPopup(auth, googleProvider);
-      trackEvent('auth_signup_completed', { method: 'google' });
+      trackEvent('auth_signup_completed', { method: 'google', source: getEntrySource() });
     } catch (err) {
       setError(mapAuthError(err, 'login'));
     } finally {
@@ -144,7 +154,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
         if (displayName.trim()) {
           await updateProfile(cred.user, { displayName: displayName.trim() });
         }
-        trackEvent('auth_signup_completed', { method: 'email' });
+        trackEvent('auth_signup_completed', { method: 'email', source: getEntrySource() });
       } else {
         await signInWithEmailAndPassword(auth, email.trim(), password);
       }
@@ -203,7 +213,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onContinueDemo}
+              onClick={() => handleStartDemo('header')}
               className="bj-btn-secondary text-xs px-3.5"
             >
               <Play className="w-3.5 h-3.5 text-accent-hi" aria-hidden="true" />
@@ -227,25 +237,25 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
               </h1>
 
               <p className="text-sm sm:text-base text-ink-2 leading-relaxed max-w-2xl">
-                Escanea capturas de tus tickets en segundos, separa tu{' '}
-                <strong className="text-ink">Bankroll</strong> por sportsbook y analiza{' '}
-                <strong className="text-ink">ROI</strong>, <strong className="text-ink">CLV</strong>,
-                rachas y calendario mensual de ganancias en{' '}
-                <strong className="text-ink">MXN, USD o EUR</strong>. Tus registros son privados.
+                <strong className="text-ink">VaultKeeper es un diario privado de apuestas deportivas</strong>{' '}
+                para separar tu <strong className="text-ink">Bankroll</strong> por sportsbook,
+                escanear tickets con IA en segundos y medir tu{' '}
+                <strong className="text-ink">ROI</strong> y <strong className="text-ink">CLV</strong>{' '}
+                reales en <strong className="text-ink">MXN, USD o EUR</strong>.
               </p>
 
               <ul className="grid gap-2.5 sm:grid-cols-2 text-xs sm:text-sm text-muted pt-1">
                 <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
-                  <span>Boletos simples, Parlays, SGP y Freebets</span>
+                  <span>Apuestas simples, Parlays y Freebets</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
-                  <span>IA Visión con Gemini y respaldo OCR local</span>
+                  <span>Escanea tickets con IA desde tu celular</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
-                  <span>Exporta el libro XLSX o Bet Log en CSV</span>
+                  <span>Importa y exporta Excel (.xlsx y .csv)</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
@@ -265,11 +275,11 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                 </a>
                 <button
                   type="button"
-                  onClick={onContinueDemo}
+                  onClick={() => handleStartDemo('hero')}
                   className="bj-btn-secondary py-2.5 px-5"
                 >
                   <Play className="w-4 h-4 text-accent-hi" aria-hidden="true" />
-                  <span>Explorar demo local (sin nube)</span>
+                  <span>Probar demo sin cuenta</span>
                 </button>
               </div>
             </div>
@@ -441,10 +451,10 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                   </button>
                   <button
                     type="button"
-                    onClick={onContinueDemo}
+                    onClick={() => handleStartDemo('auth_card')}
                     className="min-h-[36px] px-2 inline-flex items-center text-muted hover:text-ink cursor-pointer"
                   >
-                    Entrar en modo demo local (sin nube)
+                    Entrar en modo demo sin cuenta
                   </button>
                   <div className="flex items-center gap-2 text-[11px] text-faint">
                     <button
@@ -477,7 +487,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
           </section>
 
           <PublicLandingSections
-            onContinueDemo={onContinueDemo}
+            onContinueDemo={() => handleStartDemo('pricing')}
             onSelectAuthMode={selectAuthMode}
           />
         </main>

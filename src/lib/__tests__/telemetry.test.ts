@@ -27,5 +27,6 @@ describe('telemetry', () => {
 
   it('is a safe no-op when VITE_POSTHOG_KEY is not configured', () => {
     expect(() => trackEvent('paywall_viewed', { reason: 'upgrade' })).not.toThrow();
+    expect(() => trackEvent('demo_started', { source: 'auth_gate' })).not.toThrow();
   });
 });

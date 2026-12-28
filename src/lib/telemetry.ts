@@ -1,5 +1,6 @@
 export type AnalyticsEventName =
   | 'auth_signup_completed'
+  | 'demo_started'
   | 'onboarding_completed'
   | 'bet_created'
   | 'ticket_scanned'

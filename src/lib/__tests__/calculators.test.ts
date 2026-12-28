@@ -39,9 +39,23 @@ describe('Calculadoras gratuitas', () => {
       expect(sitemap).toContain('<loc>' + url + '</loc>');
       expect(home).toContain('href="/' + page.slug + '/"');
       expect(html).toContain('rel="canonical" href="' + url + '"');
+      expect(html).toContain('name="twitter:card" content="summary_large_image"');
       expect(html.match(/<h1>/g)).toHaveLength(1);
       expect(html).toContain(page.sections[0][1]);
-      if (page.tool) expect(calculate(page.tool, page.fields!.map(field => field[1])).length).toBeGreaterThan(1);
+
+      const jsonLdMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+      expect(jsonLdMatch).not.toBeNull();
+      const parsed = JSON.parse(jsonLdMatch![1]);
+      expect(parsed['@context']).toBe('https://schema.org');
+      const types = parsed['@graph'].map((n: { '@type': string }) => n['@type']);
+      expect(types).toContain('BreadcrumbList');
+      expect(types).toContain(page.tool ? 'WebApplication' : 'WebPage');
+
+      if (page.tool) {
+        const defaultRows = calculate(page.tool, page.fields!.map(field => field[1]));
+        expect(defaultRows.length).toBeGreaterThan(1);
+        expect(html).toContain(defaultRows[0][1]);
+      }
     }
   });
 });

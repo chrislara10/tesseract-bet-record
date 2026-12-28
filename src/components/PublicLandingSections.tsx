@@ -21,7 +21,7 @@ import {
 import type { InfoModalTab } from './InfoModal';
 
 export const PRIMARY_H1_TEXT =
-  'Control de Bankroll y registro de apuestas deportivas con IA Visión';
+  'Control de Bankroll y registro de apuestas deportivas con IA';
 
 export interface PublicLandingSectionsProps {
   onContinueDemo: () => void;
@@ -36,17 +36,17 @@ const EXCEL_TABS: { name: string; summary: string }[] = [
   {
     name: 'Summary',
     summary:
-      'Calendario mensual de ganancias, balance neto, racha activa y resumen de los últimos 7 y 30 días.',
+      'Calendario mensual de ganancias, balance neto, racha activa y resumen de tus últimos 7 y 30 días.',
   },
   {
     name: 'Bet Log',
     summary:
-      'Historial completo en vista de tarjetas móviles o tabla estilo hoja de cálculo con filtros rápidos.',
+      'Historial completo en tarjetas móviles o tabla tipo hoja de cálculo con filtros por fecha, liga o estado.',
   },
   {
     name: 'Bankroll',
     summary:
-      'Evolución de capital, depósitos, retiros, bonos y saldo disponible separado por cada sportsbook.',
+      'Evolución de tu capital, depósitos, retiros, bonos y saldo disponible separado por cada sportsbook.',
   },
   {
     name: 'League',
@@ -56,22 +56,22 @@ const EXCEL_TABS: { name: string; summary: string }[] = [
   {
     name: 'Teams',
     summary:
-      'Rendimiento histórico por equipo o selección para detectar dónde generas ventaja real y dónde pierdes.',
+      'Rendimiento histórico por equipo o selección para detectar dónde generas ventaja real y dónde pierdes dinero.',
   },
   {
     name: 'Tags',
     summary:
-      'Clasificación personalizada por estrategia, mercado (Moneyline, Spread, totales, props) o modelo propio.',
+      'Clasificación personalizada por estrategia, mercado (Moneyline, Spread, totales, props) o sistema propio.',
   },
   {
     name: 'Team Trends',
     summary:
-      'Tendencias acumuladas por equipo y comportamiento de tus picks a lo largo de la temporada.',
+      'Tendencias acumuladas por equipo y evolución de tus selecciones a lo largo de la temporada.',
   },
   {
     name: 'Ajustes y Catálogo',
     summary:
-      'Configuración de moneda (MXN, USD, EUR), unidad fija (Flat Unit Stake), casas de apuestas y respaldos.',
+      'Configuración de moneda (MXN, USD, EUR), porcentaje de unidad fija, casas de apuestas y copias de respaldo.',
   },
 ];
 
@@ -83,37 +83,37 @@ const EXCEL_COMPARISON_ROWS: {
   {
     dimension: 'Registro de tickets desde el celular',
     vaultkeeper:
-      'Escáner híbrido con IA Visión y respaldo OCR local para apuestas simples, Parlays, SGP y Freebets en segundos.',
+      'Escanea tickets con IA para apuestas simples, Parlays y Freebets en segundos.',
     spreadsheet:
       'Captura manual celda por celda en pantalla pequeña, propensa a errores de dedo en Odds o montos.',
   },
   {
-    dimension: 'Cálculo de ROI, CLV y toWin',
+    dimension: 'Cálculo de ROI, CLV y ganancia neta',
     vaultkeeper:
-      'Cálculos para cuotas americanas y decimales, Closing Line Value (CLV) y Freebets (SNR).',
+      'Cálculo automático para cuotas americanas y decimales, Closing Line Value (CLV) y Freebets.',
     spreadsheet:
-      'Fórmulas frágiles que suelen romperse al insertar filas, mezclar formatos de Odds o registrar Push.',
+      'Fórmulas frágiles que suelen romperse al insertar filas, mezclar formatos de Odds o registrar un Push.',
   },
   {
     dimension: 'Control de Bankroll por sportsbook',
     vaultkeeper:
-      'Saldos independientes por casa de apuestas con depósitos, retiros, bonos y cálculo automático de unidad fija.',
+      'Saldos independientes por casa de apuestas con depósitos, retiros, bonos y tamaño de unidad fija.',
     spreadsheet:
-      'Requiere pestañas auxiliares manuales para conciliar el saldo real de cada cuenta.',
+      'Requiere pestañas auxiliares manuales para conciliar el saldo real disponible en cada cuenta.',
   },
   {
     dimension: 'Calendario visual y tarjetas compartibles',
     vaultkeeper:
-      'Calendario diario integrado y generación de tarjetas 9:16 y 4:5 verificadas en moneda o en unidades.',
+      'Calendario diario integrado y tarjetas 9:16 y 4:5 listas para compartir en moneda o en unidades.',
     spreadsheet:
-      'Tablas estáticas difíciles de leer o compartir desde el teléfono.',
+      'Tablas estáticas difíciles de consultar o compartir desde el teléfono.',
   },
   {
     dimension: 'Compatibilidad con archivos .xlsx y .csv',
     vaultkeeper:
-      'Puedes importar archivos compatibles de Excel o CSV. Descarga el libro en XLSX o solo Bet Log en CSV. Los cambios en tus archivos no se sincronizan automáticamente.',
+      'Importa archivos compatibles de Excel o CSV, y descarga el libro completo en XLSX o tu historial en CSV cuando quieras.',
     spreadsheet:
-      'Archivo local aislado sin sincronización instantánea entre móvil y escritorio.',
+      'Archivo aislado en un solo dispositivo sin captura rápida desde el móvil.',
   },
 ];
 
@@ -121,27 +121,27 @@ const FAQ_ITEMS: { question: string; answer: string }[] = [
   {
     question: '¿VaultKeeper es una casa de apuestas, un juego de casino o maneja dinero real?',
     answer:
-      'No. VaultKeeper (vaultkeeper.bet) es exclusivamente un software privado de analítica deportiva y gestión de Bankroll. No acepta apuestas, no capta depósitos de juego, no vende picks ni tiene relación con juegos de tragamonedas o casinos en línea. Tampoco te pide contraseñas bancarias ni credenciales de tus sportsbooks.',
+      'No. VaultKeeper (vaultkeeper.bet) es exclusivamente un diario privado de analítica deportiva y gestión de Bankroll. No acepta apuestas, no capta depósitos de juego, no vende pronósticos ni tiene relación con juegos de tragamonedas o casinos en línea. Tampoco te pide contraseñas bancarias ni accesos de tus sportsbooks.',
   },
   {
-    question: '¿Cómo funciona el escáner de boletos con IA Visión y OCR local?',
+    question: '¿Cómo funciona el escáner de tickets con IA?',
     answer:
-      'IA Visión envía la captura a Google Gemini para extraer los datos del ticket. El tratamiento y la conservación dependen de las condiciones de Google. Oculta datos personales y verifica los campos antes de guardar. El OCR local procesa la imagen en tu navegador.',
+      'Subes la captura de tu boleto y la IA (Google Gemini) lee Odds, monto apostado, mercado y selección para llenar el formulario por ti; tú solo revisas y confirmas antes de guardar. El tratamiento de imágenes en la nube sigue las condiciones de Google, por lo que recomendamos recortar u ocultar datos personales en la captura. Si estás sin conexión, incluye lectura directa en tu navegador.',
   },
   {
     question: '¿Qué es el CLV (Closing Line Value) y por qué importa en mi Bankroll?',
     answer:
-      'El CLV compara la cuota tomada con la de cierre para la misma selección y línea. Un CLV positivo indica que obtuviste una cuota mejor. Esta métrica complementa el ROI y no garantiza ganancias.',
+      'El CLV compara la cuota (Odds) que tomaste al apostar contra la cuota de cierre justo antes de iniciar el evento para la misma línea. Un CLV positivo constante indica que estás consiguiendo mejores precios que el cierre del mercado. Es una métrica clave para evaluar tus decisiones junto al ROI, aunque no garantiza ganancias futuras.',
   },
   {
     question: '¿Puedo importar mi historial actual de Excel o descargar copias de seguridad?',
     answer:
-      'Puedes importar archivos compatibles de Excel o CSV. Descarga el libro en XLSX o solo Bet Log en CSV. Los cambios en tus archivos no se sincronizan automáticamente.',
+      'Sí. Puedes importar archivos compatibles de Excel (.xlsx) o CSV para traer tu historial, y descargar en cualquier momento el libro completo de 8 pestañas en XLSX o tu registro Bet Log en CSV. Cada descarga es una copia puntual; los cambios que hagas después fuera de la app no se sincronizan solos.',
   },
   {
     question: '¿Qué incluye el Plan Gratis y cuándo conviene activar VaultKeeper PRO?',
     answer:
-      'El plan Gratis incluye registro manual ilimitado, las 8 vistas y 10 escaneos durante los primeros 30 días, luego 3 al mes. PRO ($129 MXN al mes o $999 MXN al año) permite hasta 500 escaneos al mes, lotes de hasta 5 capturas y múltiples Bankrolls.',
+      'El Plan Gratis ($0 MXN, sin tarjeta) incluye registro manual ilimitado, las 8 vistas analíticas, importación y exportación Excel/CSV y 10 escaneos con IA durante tus primeros 30 días (después 3 al mes). VaultKeeper PRO ($129 MXN al mes o $999 MXN al año) está pensado para apostadores frecuentes que quieren hasta 500 escaneos con IA al mes, carga en lote de hasta 5 capturas simultáneas y Bankrolls ilimitados.',
   },
 ];
 
@@ -157,41 +157,72 @@ export function PublicLandingSections({
   return (
     <div className="space-y-16 pt-12">
       <section id="calculadoras" className="space-y-4">
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-ink">Calculadoras gratuitas de apuestas deportivas</h2>
-          <p className="text-sm text-muted">Sin registro. Los cálculos se hacen en tu navegador.</p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <a className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi" href="/calculadora-roi-apuestas/">
-              <strong className="text-accent-hi">ROI de apuestas →</strong>
-              <span className="block text-sm text-ink-2 mt-2">Mide el rendimiento del dinero apostado.</span>
-            </a>
-            <a className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi" href="/calculadora-bankroll/">
-              <strong className="text-accent-hi">Bankroll →</strong>
-              <span className="block text-sm text-ink-2 mt-2">Calcula el valor de una unidad fija.</span>
-            </a>
-            <a className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi" href="/calculadora-cuotas/">
-              <strong className="text-accent-hi">Conversor de cuotas →</strong>
-              <span className="block text-sm text-ink-2 mt-2">Convierte Odds americanos y decimales.</span>
-            </a>
-            <a className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi" href="/calculadora-clv/">
-              <strong className="text-accent-hi">CLV →</strong>
-              <span className="block text-sm text-ink-2 mt-2">Compara tu cuota con la de cierre.</span>
-            </a>
-          </div>
-          <a className="inline-block text-sm text-accent-hi" href="/metodologia/">Cómo calculamos las estadísticas</a>
-        </section>
+        <div className="max-w-2xl space-y-1.5">
+          <span className="text-xs font-bold uppercase tracking-wider text-accent-hi">
+            Herramientas abiertas · Sin registro
+          </span>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-ink">
+            Calculadoras gratuitas de apuestas deportivas
+          </h2>
+          <p className="text-sm text-muted">
+            Haz cálculos rápidos en tu navegador antes de meter un pick o auditar tu jornada.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <a
+            className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi transition-colors no-underline"
+            href="/calculadora-roi-apuestas/"
+          >
+            <strong className="text-accent-hi">Calculadora de ROI →</strong>
+            <span className="block text-sm text-ink-2 mt-2">
+              Conoce el rendimiento real sobre todo el dinero arriesgado.
+            </span>
+          </a>
+          <a
+            className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi transition-colors no-underline"
+            href="/calculadora-bankroll/"
+          >
+            <strong className="text-accent-hi">Unidad de Bankroll →</strong>
+            <span className="block text-sm text-ink-2 mt-2">
+              Define cuánto apostar por unidad según tu capital disponible.
+            </span>
+          </a>
+          <a
+            className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi transition-colors no-underline"
+            href="/calculadora-cuotas/"
+          >
+            <strong className="text-accent-hi">Conversor de cuotas →</strong>
+            <span className="block text-sm text-ink-2 mt-2">
+              Pasa entre Odds americanos y decimales con probabilidad implícita.
+            </span>
+          </a>
+          <a
+            className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi transition-colors no-underline"
+            href="/calculadora-clv/"
+          >
+            <strong className="text-accent-hi">Calculadora de CLV →</strong>
+            <span className="block text-sm text-ink-2 mt-2">
+              Comprueba si tu cuota superó el precio de cierre del mercado.
+            </span>
+          </a>
+        </div>
+        <a className="inline-block text-sm font-semibold text-accent-hi hover:underline" href="/metodologia/">
+          Ver cómo calculamos cada métrica →
+        </a>
+      </section>
+
       {/* Cómo funciona */}
       <section id="funciones" aria-labelledby="heading-funciones" className="space-y-6">
         <div className="max-w-2xl space-y-2">
           <span className="text-xs font-bold uppercase tracking-wider text-accent-hi">
-            Disciplina financiera para apostadores
+            Menos captura manual, mejores decisiones
           </span>
           <h2 id="heading-funciones" className="font-display text-2xl sm:text-3xl font-bold text-ink">
-            Cómo funciona VaultKeeper en tu rutina diaria
+            Cómo funciona VaultKeeper en tu día a día
           </h2>
           <p className="text-sm text-muted leading-relaxed">
-            Reemplaza las notas sueltas y las hojas rotas por un flujo privado que registra cada
-            operación en segundos y mide tu rentabilidad real en{' '}
-            <strong className="text-ink-2">MXN, USD o EUR</strong>.
+            Deja atrás las notas sueltas y las hojas rotas con un registro privado que toma segundos
+            y mide tu rentabilidad real en <strong className="text-ink-2">MXN, USD o EUR</strong>.
           </p>
         </div>
 
@@ -201,14 +232,14 @@ export function PublicLandingSections({
               <Camera className="w-5 h-5" aria-hidden="true" />
             </div>
             <h3 className="font-display text-lg font-bold text-ink">
-              1. Escanea tickets con IA Visión u OCR
+              1. Escanea tickets con IA
             </h3>
             <p className="text-xs sm:text-sm text-muted leading-relaxed">
-              Sube la captura de tu sportsbook y detectamos automáticamente{' '}
-              <strong className="text-ink-2">Odds</strong>, stake, ganancia potencial, liga y
-              selecciones tanto en apuestas derechas (<strong className="text-ink-2">Moneyline</strong>,{' '}
-              <strong className="text-ink-2">Spread</strong>, totales) como en Parlays, SGP y{' '}
-              <strong className="text-ink-2">Freebets</strong> (SNR).
+              Sube la captura de tu casa de apuestas y extraemos automáticamente{' '}
+              <strong className="text-ink-2">Odds</strong>, monto, ganancia potencial, liga y
+              selección en apuestas simples (<strong className="text-ink-2">Moneyline</strong>,{' '}
+              <strong className="text-ink-2">Spread</strong>, totales), Parlays y{' '}
+              <strong className="text-ink-2">Freebets</strong>.
             </p>
           </article>
 
@@ -217,12 +248,12 @@ export function PublicLandingSections({
               <Wallet className="w-5 h-5" aria-hidden="true" />
             </div>
             <h3 className="font-display text-lg font-bold text-ink">
-              2. Separa tu Bankroll por casa de apuestas
+              2. Separa tu Bankroll por sportsbook
             </h3>
             <p className="text-xs sm:text-sm text-muted leading-relaxed">
-              Lleva el saldo exacto de cada cuenta registrando depósitos, retiros y bonos. Define tu
-              porcentaje de unidad fija (<strong className="text-ink-2">Flat Unit Stake</strong>) para
-              saber cuánto arriesgar sin sobreexponer tu capital en una mala tarde.
+              Conoce el saldo exacto de cada cuenta registrando depósitos, retiros y bonos. Define tu
+              porcentaje de <strong className="text-ink-2">unidad fija</strong> para saber cuánto
+              arriesgar en cada pick sin descontrolarte en una mala racha.
             </p>
           </article>
 
@@ -231,36 +262,39 @@ export function PublicLandingSections({
               <BarChart3 className="w-5 h-5" aria-hidden="true" />
             </div>
             <h3 className="font-display text-lg font-bold text-ink">
-              3. Audita ROI, CLV y calendario mensual
+              3. Detecta fugas con ROI y CLV
             </h3>
             <p className="text-xs sm:text-sm text-muted leading-relaxed">
-              Identifica qué deportes, equipos y mercados suman a tu{' '}
-              <strong className="text-ink-2">ROI</strong> y cuáles drenan tu{' '}
-              <strong className="text-ink-2">Bankroll</strong>. Evalúa tu{' '}
-              <strong className="text-ink-2">CLV</strong> frente a la línea de cierre y liquida
-              estados <strong className="text-ink-2">Win, Loss, Push o Pending</strong> con un toque.
+              Descubre al instante qué ligas, equipos y mercados hacen crecer tu{' '}
+              <strong className="text-ink-2">Bankroll</strong> y cuáles te cuestan dinero. Mide tu{' '}
+              <strong className="text-ink-2">ROI</strong> y <strong className="text-ink-2">CLV</strong>,
+              y marca resultados <strong className="text-ink-2">Win, Loss, Push o Pending</strong> en
+              un toque.
             </p>
           </article>
         </div>
       </section>
 
-      {/* 8 Vistas con paridad Excel */}
+      {/* 8 Vistas compatibles con Excel */}
       <section id="vistas-excel" aria-labelledby="heading-vistas" className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="max-w-2xl space-y-2">
             <span className="text-xs font-bold uppercase tracking-wider text-accent-hi">
-              Precisión matemática verificada
+              Control total de tus datos
             </span>
             <h2 id="heading-vistas" className="font-display text-2xl sm:text-3xl font-bold text-ink">
-              8 vistas analíticas con compatibilidad con Excel
+              8 vistas analíticas compatibles con Excel
             </h2>
             <p className="text-sm text-muted leading-relaxed">
-              Consulta toWin, ROI, CLV y ventanas de 7 y 30 días. Puedes importar archivos compatibles de Excel o CSV. Descarga el libro en XLSX o solo Bet Log en CSV. Los cambios en tus archivos no se sincronizan automáticamente.
+              Consulta ganancia potencial, <strong className="text-ink-2">ROI</strong>,{' '}
+              <strong className="text-ink-2">CLV</strong> y resultados de los últimos 7 y 30 días.
+              Importa tu archivo actual en <code className="text-ink-2">.xlsx</code> o{' '}
+              <code className="text-ink-2">.csv</code> y descarga respaldos completos cuando quieras.
             </p>
           </div>
           <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-pill bg-paper-2 border border-rule text-xs text-ink-2 self-start">
             <FileSpreadsheet className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
-            <span>Importa y exporta .xlsx / .csv sin bloqueos</span>
+            <span>Importa y descarga .xlsx / .csv</span>
           </div>
         </div>
 
@@ -284,9 +318,9 @@ export function PublicLandingSections({
             VaultKeeper vs llevar tus apuestas en hojas de Excel
           </h2>
           <p className="text-sm text-muted leading-relaxed">
-            Las hojas de cálculo son excelentes para analizar datos en escritorio, pero fallan
-            cuando intentas registrar diez picks desde el celular a mitad de jornada. VaultKeeper une
-            ambos mundos.
+            Excel es ideal para revisar tablas en computadora, pero incómodo cuando quieres anotar
+            varios picks desde el celular antes de que cambie la línea. VaultKeeper te da rapidez en
+            el teléfono y exportación a Excel en un clic.
           </p>
         </div>
 
@@ -298,7 +332,7 @@ export function PublicLandingSections({
                   Criterio
                 </th>
                 <th scope="col" className="py-3.5 px-4 font-display font-bold text-accent-hi w-[37.5%]">
-                  VaultKeeper (Web + PWA)
+                  VaultKeeper (Móvil y Web)
                 </th>
                 <th scope="col" className="py-3.5 px-4 font-display font-bold text-muted w-[37.5%]">
                   Hoja de Excel / Sheets tradicional
@@ -334,8 +368,8 @@ export function PublicLandingSections({
             Planes claros en MXN, sin letra chica
           </h2>
           <p className="text-sm text-muted leading-relaxed">
-            Empieza gratis sin tarjeta de crédito. El registro manual y las 8 pestañas analíticas son
-            ilimitados. PRO amplía la cuota de escaneos y permite procesar lotes de capturas.
+            Empieza gratis sin tarjeta. El registro manual y las 8 vistas analíticas son ilimitados;
+            pasa a PRO solo si quieres escanear todo tu volumen de tickets con IA.
           </p>
         </div>
 
@@ -356,7 +390,7 @@ export function PublicLandingSections({
               <ul className="space-y-2.5 text-xs sm:text-sm text-ink-2">
                 <li className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-success shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>Registro manual ilimitado de apuestas simples, Parlays, SGP y Freebets</span>
+                  <span>Registro manual ilimitado de apuestas simples, Parlays y Freebets</span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-success shrink-0 mt-0.5" aria-hidden="true" />
@@ -364,7 +398,7 @@ export function PublicLandingSections({
                     <strong className="text-ink">{FREE_WELCOME_SCANS_PER_MONTH} escaneos con IA</strong>{' '}
                     en tus primeros 30 días y{' '}
                     <strong className="text-ink">{FREE_RECURRING_SCANS_PER_MONTH} escaneos/mes</strong>{' '}
-                    recurrentes después
+                    después
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
@@ -391,7 +425,7 @@ export function PublicLandingSections({
                 onClick={onContinueDemo}
                 className="bj-btn-secondary flex-1 py-2.5 px-4 whitespace-normal text-center leading-snug"
               >
-                Probar modo demo local
+                Probar modo demo
               </button>
             </div>
           </article>
@@ -423,7 +457,9 @@ export function PublicLandingSections({
                 <li className="flex items-start gap-2.5">
                   <Sparkles className="w-4 h-4 text-accent-hi shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    <strong className="text-ink">Hasta {PRO_FAIR_USE_SCANS_PER_MONTH} escaneos con IA al mes</strong>
+                    <strong className="text-ink">
+                      Hasta {PRO_FAIR_USE_SCANS_PER_MONTH} escaneos de tickets con IA al mes
+                    </strong>
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
@@ -437,12 +473,12 @@ export function PublicLandingSections({
                   <Sparkles className="w-4 h-4 text-accent-hi shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
                     <strong className="text-ink">Bankrolls activos ilimitados</strong> para separar
-                    deportes, retos, modelos o divisas
+                    deportes, estrategias o monedas
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <Lock className="w-4 h-4 text-accent-hi shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>Facturación segura vía Stripe · Cancela en cualquier momento</span>
+                  <span>Cobro seguro con Stripe · Cancela cuando quieras</span>
                 </li>
               </ul>
             </div>
