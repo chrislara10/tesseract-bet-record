@@ -153,11 +153,11 @@ describe('betMath — exact parity with SportsbookScout Bet Tracker v10.xlsx', (
     expect(fdNew.settledProfit).toBeCloseTo(fdBase.settledProfit, 6);
   });
 
-  it('grants 2 free bankrolls to Founding Beta users (<= Dec 31, 2026) and 1 from Jan 1, 2027 onward', () => {
+  it('grants 2 free bankrolls to Founding Beta users (<= Mar 31, 2027) and 1 from Apr 1, 2027 onward', () => {
     expect(getFreeMaxBankrolls(Date.parse('2026-12-31T23:59:59Z'))).toBe(2);
-    expect(getFreeMaxBankrolls(Date.parse('2026-12-15T12:00:00Z'))).toBe(2);
-    expect(getFreeMaxBankrolls(Date.parse('2027-01-01T00:00:00Z'))).toBe(1);
-    expect(getFreeMaxBankrolls(Date.parse('2027-03-10T18:00:00Z'))).toBe(1);
+    expect(getFreeMaxBankrolls(Date.parse('2027-03-31T23:59:59Z'))).toBe(2);
+    expect(getFreeMaxBankrolls(Date.parse('2027-04-01T00:00:00Z'))).toBe(1);
+    expect(getFreeMaxBankrolls(Date.parse('2027-06-10T18:00:00Z'))).toBe(1);
   });
 
   it('handles Freebet SNR math: +toWin on Win, $0 on Loss, and $0 pending bankroll deduction', () => {

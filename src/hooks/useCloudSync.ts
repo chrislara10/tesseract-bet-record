@@ -2,7 +2,8 @@ import { useEffect, type Dispatch, type SetStateAction } from 'react';
 import type { User } from 'firebase/auth';
 import type { AppState, UserPlan } from '../types/bet';
 import { subscribeGlobalCatalog, subscribeUserBets, subscribeUserProfile,
-  subscribeUserRef, subscribeUserUsage } from '../lib/cloudStore';
+  subscribeUserRef, subscribeUserStrictLocks, subscribeUserUsage } from '../lib/cloudStore';
+import { claimReferralBonusSilently } from '../lib/publicBankrollClient';
 import { getSeedState, hasCustomLocalState, loadState, saveBankrollPrefs,
   setPreferredSportsbook, setCurrency } from '../lib/storage';
 
@@ -13,23 +14,32 @@ interface SyncOptions {
   setUserPlan: (plan: UserPlan) => void;
   setUserCreatedAtMs: (value: number | null) => void;
   setCloudAiScansUsed: (value: number) => void;
+  setReferralBonusScans: (value: number) => void;
+  setStrictLockedBankrolls: (value: Record<string, string>) => void;
   setShowOnboarding: (value: boolean) => void;
   setPendingLocalImport: (value: AppState) => void;
   notify: (message: string) => void;
 }
 
 export function useCloudSync({ cloudActive, user, setState, setUserPlan,
-  setUserCreatedAtMs, setCloudAiScansUsed, setShowOnboarding,
-  setPendingLocalImport, notify }: SyncOptions) {
+  setUserCreatedAtMs, setCloudAiScansUsed, setReferralBonusScans, setStrictLockedBankrolls,
+  setShowOnboarding, setPendingLocalImport, notify }: SyncOptions) {
   // Private per-user Firestore subscriptions when signed in
   useEffect(() => {
     if (!cloudActive || !user) return;
+    claimReferralBonusSilently();
     const defaultRef = getSeedState().ref;
     const unsubProfile = subscribeUserProfile(user.uid, (p) => {
       setUserPlan(p.plan);
       if (p.createdAtMs !== undefined) setUserCreatedAtMs(p.createdAtMs);
     });
-    const unsubUsage = subscribeUserUsage(user.uid, (scans) => setCloudAiScansUsed(scans));
+    const unsubUsage = subscribeUserUsage(user.uid, (scans, bonus) => {
+      setCloudAiScansUsed(scans);
+      setReferralBonusScans(bonus);
+    });
+    const unsubStrictLocks = subscribeUserStrictLocks(user.uid, (locked) =>
+      setStrictLockedBankrolls(locked),
+    );
     const unsubBets = subscribeUserBets(
       user.uid,
       (bets) => setState((prev) => ({ ...prev, bets })),
@@ -77,6 +87,7 @@ export function useCloudSync({ cloudActive, user, setState, setUserPlan,
     return () => {
       unsubProfile();
       unsubUsage();
+      unsubStrictLocks();
       unsubBets();
       unsubRef();
       unsubCatalog();

@@ -3,9 +3,11 @@ import type { ComputedBet } from '../../types/bet';
 import {
   buildBetShareModel,
   buildCalendarShareModel,
+  buildRecapShareModel,
   buildStreakShareModel,
   truncateText,
 } from '../shareCard';
+import { generateQrMatrix } from '../qrMatrix';
 
 const sampleBet: ComputedBet = {
   id: 'b1',
@@ -106,5 +108,54 @@ describe('shareCard', () => {
     const cash = buildStreakShareModel(streakInput, false);
     expect(cash.heroValue).toBe('+$800.00');
     expect(cash.details).toHaveLength(3);
+  });
+
+  it('builds a viral Weekly/Monthly Recap card with publicHandle & strictMode and zero currency leaks in privacy mode', () => {
+    const recap = buildRecapShareModel(
+      {
+        kind: 'recap',
+        period: 'weekly',
+        periodLabel: 'Semana 52 · 22–28 dic',
+        bankrollName: 'NBA Principal',
+        netProfit: 3250,
+        wins: 9,
+        losses: 4,
+        pushes: 1,
+        roi: 0.162,
+        unitValue: 500,
+        settledCount: 14,
+        publicHandle: 'pro-mx',
+        strictMode: true,
+      },
+      true,
+    );
+
+    expect(recap.kind).toBe('recap');
+    expect(recap.badge).toContain('RECAP SEMANAL');
+    expect(recap.heroValue).toBe('+6.50u');
+    expect(recap.metrics[2].value).toBe('9W-4L-1P');
+    expect(recap.footerRight).toBe('vaultkeeper.bet/b/pro-mx');
+    expect(recap.publicHandle).toBe('pro-mx');
+    expect(recap.strictMode).toBe(true);
+    expect(JSON.stringify(recap)).not.toContain('$');
+    expect(JSON.stringify(recap)).not.toContain('€');
+  });
+
+  it('generates deterministic, ISO-compliant local QR matrices for public bankroll URLs', () => {
+    const url = 'https://vaultkeeper.bet/b/apostador-mx-2027';
+    const qr1 = generateQrMatrix(url);
+    const qr2 = generateQrMatrix(url);
+
+    expect(qr1.size).toBe(33); // Version 4-M for 43 bytes
+    expect(qr1.modules).toEqual(qr2.modules);
+    // Top-left 7x7 finder outer border must be solid dark
+    for (let i = 0; i < 7; i++) {
+      expect(qr1.modules[0][i]).toBe(true);
+      expect(qr1.modules[6][i]).toBe(true);
+      expect(qr1.modules[i][0]).toBe(true);
+      expect(qr1.modules[i][6]).toBe(true);
+    }
+    // Rejects overly long payloads cleanly
+    expect(() => generateQrMatrix('https://vaultkeeper.bet/b/' + 'a'.repeat(50))).toThrow();
   });
 });

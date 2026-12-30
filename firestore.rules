@@ -5,7 +5,7 @@ rules_version = '2';
 // ===============================================================
 //
 // This security rules file assumes the following Cloud Firestore data structures
-// for WARDEN (private multi-user sports bet tracker):
+// for VaultKeeper (private multi-user sports bet tracker):
 //
 // Collection: users
 // Document ID: {userId} (matches Firebase Auth UID)
@@ -49,6 +49,9 @@ rules_version = '2';
 //   - description: string | null (<= 2000 chars) - Notes / bet slip description
 //   - legs: list | null (<= 25 items) - Parlay/teaser leg objects
 //   - isFreebet: bool | null - Whether wager is a promotional freebet (stake not returned on Win, $0 loss on Loss)
+//   - aiVerified: bool | null (clients cannot set true on create; immutable on update) - Verified via AI scan receipt
+//   - strictLocked: bool | null (clients cannot set true on create; immutable on update) - Server-enforced strict lock marker
+//   - createdAt: timestamp | null (required == request.time on create for strict bankrolls; optional == request.time for non-strict; immutable on update) - Server creation timestamp
 //   - updatedAt: timestamp | null (if present and non-null, must equal request.time) - Last updated server timestamp
 //
 // Collection: users/{userId}/config
@@ -66,15 +69,46 @@ rules_version = '2';
 //   - preferredSportsbook: string | null (<= 60 chars) - Default sportsbook selection
 //   - currency: string | null (enum: 'MXN' | 'USD' | 'EUR') - Display currency preference
 //   - bankrollPrefs: map | null - Synced staking prefs ({ unitPct: number (0..25], basis: 'total'|'sportsbook', defaultStrategy: 'flat'|'kelly' })
-//   - bankrolls: list | null (<= 1 item for standard free tier, <= 2 items for Founding Beta free tier with createdAt < 2027-01-01 UTC, <= 50 items for pro tier) - Multi-bankroll profiles
+//   - bankrolls: list | null (<= 1 item for standard free tier, <= 2 items for Founding Beta free tier with createdAt < 2027-04-01 UTC, <= 50 items for pro tier) - Multi-bankroll profiles
 //   - transactions: list | null (<= 500 items) - Bankroll cash transactions (deposits, withdrawals, bonuses)
 //   - updatedAt: timestamp | null (if present and non-null, must equal request.time) - Last updated server timestamp
+//
+// Collection: users/{userId}/config
+// Document ID: 'movements' (dedicated cash movements ledger)
+// Fields:
+//   - transactions: list (required, <= 500 items) - Bankroll cash transactions (deposits, withdrawals, bonuses)
+//   - updatedAt: timestamp (required == request.time) - Last updated server timestamp
+//
+// Collection: users/{userId}/strictLocks
+// Document ID: 'index' (owner read-only; backend/Admin SDK write-only)
+// Fields:
+//   - locked: map - Map of { [bankrollId]: timestamp } indicating strict-mode locked bankrolls
+//
+// Collection: users/{userId}/scanReceipts
+// Document ID: {receiptId} (backend/Admin SDK read/write only)
+// Fields:
+//   - Server-issued single-use AI bet slip scan verification receipts
+//
+// Collection: users/{userId}/referral
+// Document ID: {docId} (backend/Admin SDK read/write only)
+// Fields:
+//   - Server-managed referral code, attribution, and bonus scan state
 //
 // Collection: users/{userId}/usage
 // Document ID: {monthId} (e.g. '2026-12')
 // Fields (backend/Admin SDK only):
 //   - aiScans: number - Monthly AI vision scan usage counter
 //   - updatedAt: timestamp - Last counter increment timestamp
+//
+// Collection: publicBankrolls
+// Document ID: {handle} (public read-only bounded snapshot; backend/Admin SDK write-only)
+// Fields (non-PII public snapshot only):
+//   - Publicly shared bankroll stats, handle metadata, and bounded bet history snapshot
+//
+// Collection: publicHandles
+// Document ID: {handle} (backend/Admin SDK read/write only)
+// Fields:
+//   - Handle reservation and ownership mapping (kept private to prevent UID enumeration)
 //
 // Collection: catalog
 // Document ID: 'sports' (global read-only sports catalog for signed-in users; admin-managed)
@@ -170,7 +204,7 @@ service cloud.firestore {
       let userPath = /databases/$(database)/documents/users/$(userId);
       return exists(userPath) &&
         get(userPath).data.get('createdAt', null) is timestamp &&
-        get(userPath).data.createdAt < timestamp.date(2027, 1, 1);
+        get(userPath).data.createdAt < timestamp.date(2027, 4, 1);
     }
 
     function isOptionalList(data, field, maxSize) {
@@ -183,6 +217,61 @@ service cloud.firestore {
       return !(field in data) ||
         data[field] == null ||
         (data[field] is map && data[field].size() <= maxSize);
+    }
+
+    function betBankrollId(data) {
+      return ('bankrollId' in data && data.bankrollId is string && data.bankrollId.size() > 0)
+        ? data.bankrollId
+        : 'default';
+    }
+
+    // Checks whether bankrollId is locked in users/{userId}/strictLocks/index.
+    // Uses a single index document path so batch writes spend only 1 cached rule read.
+    function isStrictBankroll(userId, bankrollId) {
+      let lockPath = /databases/$(database)/documents/users/$(userId)/strictLocks/index;
+      return exists(lockPath) &&
+        'locked' in get(lockPath).data &&
+        get(lockPath).data.locked is map &&
+        bankrollId in get(lockPath).data.locked;
+    }
+
+    // Enforces server-side Strict Mode invariants on bet updates:
+    // - Never allows moving a bet into or out of a strict bankroll (or between strict bankrolls).
+    // - For strict bankrolls, allows ONLY:
+    //   (a) a 3-minute typo grace window while still Pending, OR
+    //   (b) a Pending -> Win/Loss/Push settlement updating only result/closing/updatedAt fields.
+    function isStrictBetUpdateAllowed(userId) {
+      let oldBankrollId = betBankrollId(resource.data);
+      let newBankrollId = betBankrollId(request.resource.data);
+      let wasStrict = isStrictBankroll(userId, oldBankrollId);
+      let willBeStrict = (newBankrollId == oldBankrollId)
+        ? wasStrict
+        : isStrictBankroll(userId, newBankrollId);
+      return (!wasStrict && !willBeStrict) ||
+        (
+          wasStrict &&
+          newBankrollId == oldBankrollId &&
+          (
+            (
+              'createdAt' in resource.data &&
+              resource.data.createdAt is timestamp &&
+              request.time < resource.data.createdAt + duration.value(3, 'm') &&
+              resource.data.result == 'Pending' &&
+              request.resource.data.result == 'Pending'
+            ) ||
+            (
+              resource.data.result == 'Pending' &&
+              request.resource.data.result in ['Win', 'Loss', 'Push'] &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'result',
+                'closingLine',
+                'closingSpread',
+                'closingTotal',
+                'updatedAt'
+              ])
+            )
+          )
+        );
     }
 
     // ===============================================================
@@ -244,6 +333,9 @@ service cloud.firestore {
           'description',
           'legs',
           'isFreebet',
+          'aiVerified',
+          'createdAt',
+          'strictLocked',
           'updatedAt'
         ]) &&
         hasRequiredFields(data, [
@@ -292,6 +384,9 @@ service cloud.firestore {
         isOptionalString(data, 'description', 2000) &&
         isOptionalList(data, 'legs', 25) &&
         isOptionalBool(data, 'isFreebet') &&
+        isOptionalBool(data, 'aiVerified') &&
+        isOptionalBool(data, 'strictLocked') &&
+        isOptionalTimestamp(data, 'createdAt') &&
         isOptionalServerTimestamp(data, 'updatedAt');
     }
 
@@ -314,8 +409,8 @@ service cloud.firestore {
     }
 
     // Enforces multi-bankroll tier cap:
-    // - Standard Free (Jan 1, 2027+): <= 1 bankroll
-    // - Founding Beta Free (createdAt < 2027-01-01 UTC): <= 2 bankrolls
+    // - Standard Free (Apr 1, 2027+): <= 1 bankroll
+    // - Founding Beta Free (createdAt < 2027-04-01 UTC): <= 2 bankrolls
     // - Pro: <= 50 bankrolls
     function isValidBankrolls(userId, data) {
       return !('bankrolls' in data) ||
@@ -439,7 +534,26 @@ service cloud.firestore {
         allow read: if isOwner(userId);
 
         allow create: if isOwner(userId) &&
-          isValidBet(request.resource.data);
+          isValidBet(request.resource.data) &&
+          (
+            !('aiVerified' in request.resource.data) ||
+            request.resource.data.aiVerified == null ||
+            request.resource.data.aiVerified == false
+          ) &&
+          (
+            !('strictLocked' in request.resource.data) ||
+            request.resource.data.strictLocked == null ||
+            request.resource.data.strictLocked == false
+          ) &&
+          (
+            isStrictBankroll(userId, betBankrollId(request.resource.data))
+              ? (
+                  'createdAt' in request.resource.data &&
+                  request.resource.data.createdAt == request.time &&
+                  request.resource.data.result == 'Pending'
+                )
+              : isOptionalServerTimestamp(request.resource.data, 'createdAt')
+          );
 
         allow update: if isOwner(userId) &&
           isValidBet(request.resource.data) &&
@@ -447,9 +561,12 @@ service cloud.firestore {
             !('id' in resource.data) ||
             resource.data.id == null ||
             ('id' in request.resource.data && request.resource.data.id == resource.data.id)
-          );
+          ) &&
+          areImmutableFieldsUnchanged(['aiVerified', 'strictLocked', 'createdAt']) &&
+          isStrictBetUpdateAllowed(userId);
 
-        allow delete: if isOwner(userId);
+        allow delete: if isOwner(userId) &&
+          !isStrictBankroll(userId, betBankrollId(resource.data));
       }
 
       // Private per-user reference configuration (singleton docId == 'ref')
@@ -482,6 +599,33 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow write: if false;
       }
+
+      // Server-enforced Strict Mode lock index (owner read-only; backend/Admin SDK write-only)
+      match /strictLocks/{docId} {
+        allow read: if isOwner(userId) && docId == 'index';
+        allow write: if false;
+      }
+
+      // Single-use AI bet slip scan verification receipts (backend/Admin SDK only)
+      match /scanReceipts/{receiptId} {
+        allow read, write: if false;
+      }
+
+      // Referral attribution and bonus scan records (backend/Admin SDK only)
+      match /referral/{docId} {
+        allow read, write: if false;
+      }
+    }
+
+    // Public read-only bounded bankroll snapshots (backend/Admin SDK write-only; no PII)
+    match /publicBankrolls/{handle} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Handle reservation registry mapping handles to owner UIDs (backend/Admin SDK only)
+    match /publicHandles/{handle} {
+      allow read, write: if false;
     }
 
     // Global sports catalog (readable by any signed-in user; admin create/update only)

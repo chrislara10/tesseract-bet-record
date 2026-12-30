@@ -754,6 +754,7 @@ export function BetModal({
       description: finalDescription,
       legs: cleanLegs.length > 0 ? cleanLegs : undefined,
       isFreebet: isFreebet || undefined,
+      scanReceiptId: scanResult?.scanReceiptId,
     });
   }
 

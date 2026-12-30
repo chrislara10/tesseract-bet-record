@@ -25,7 +25,7 @@ import { db } from './firebase';
 
 export const FREE_MAX_BANKROLLS_BETA = 2;
 export const FREE_MAX_BANKROLLS_STANDARD = 1;
-export const EARLY_ADOPTER_CUTOFF_MS = Date.parse('2027-01-01T00:00:00Z');
+export const EARLY_ADOPTER_CUTOFF_MS = Date.parse('2027-04-01T00:00:00Z');
 export const FREE_MAX_BANKROLLS = FREE_MAX_BANKROLLS_BETA;
 export const FREE_WELCOME_SCANS_PER_MONTH = 10;
 export const FREE_RECURRING_SCANS_PER_MONTH = 3;
@@ -78,7 +78,7 @@ export function getCurrentMonthKey(): string {
 /**
  * Removes undefined values so Firestore writes stay clean and pass strict security rules.
  */
-function sanitizeBetForFirestore(bet: Bet): Record<string, unknown> {
+function sanitizeBetForFirestore(bet: Bet, includeCreatedAt = false): Record<string, unknown> {
   const out: Record<string, unknown> = {
     id: bet.id.slice(0, 128),
     betDate: bet.betDate.slice(0, 20),
@@ -94,6 +94,7 @@ function sanitizeBetForFirestore(bet: Bet): Record<string, unknown> {
     updatedAt: serverTimestamp(),
   };
 
+  if (includeCreatedAt) out.createdAt = serverTimestamp();
   if (bet.bankrollId) out.bankrollId = bet.bankrollId.slice(0, 60);
   if (bet.opponentOdds !== undefined) out.opponentOdds = bet.opponentOdds;
   if (bet.spread !== undefined) out.spread = bet.spread;
@@ -169,18 +170,58 @@ export function subscribeUserProfile(
 
 export function subscribeUserUsage(
   uid: string,
-  onData: (aiScans: number) => void,
+  onData: (aiScans: number, referralBonusScans: number) => void,
 ): Unsubscribe {
   if (!db) return () => {};
   const usageRef = doc(db, 'users', uid, 'usage', getCurrentMonthKey());
   return onSnapshot(usageRef, (snap) => {
     if (!snap.exists()) {
-      onData(0);
+      onData(0, 0);
       return;
     }
     const raw = snap.data();
-    onData(typeof raw.aiScans === 'number' && Number.isFinite(raw.aiScans) ? raw.aiScans : 0);
+    const scans = typeof raw.aiScans === 'number' && Number.isFinite(raw.aiScans) ? raw.aiScans : 0;
+    const bonus =
+      typeof raw.referralBonusScans === 'number' && Number.isFinite(raw.referralBonusScans)
+        ? Math.min(25, Math.max(0, raw.referralBonusScans))
+        : 0;
+    onData(scans, bonus);
   });
+}
+
+export function subscribeUserStrictLocks(
+  uid: string,
+  onData: (locked: Record<string, string>) => void,
+): Unsubscribe {
+  if (!db) return () => {};
+  const lockRef = doc(db, 'users', uid, 'strictLocks', 'index');
+  return onSnapshot(
+    lockRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onData({});
+        return;
+      }
+      const rawLocked = snap.data()?.locked as Record<string, unknown> | undefined;
+      if (!rawLocked || typeof rawLocked !== 'object') {
+        onData({});
+        return;
+      }
+      const parsed: Record<string, string> = {};
+      for (const [k, v] of Object.entries(rawLocked)) {
+        if (typeof v === 'string') parsed[k] = v;
+        else if (v && typeof v === 'object' && 'toDate' in v && typeof (v as { toDate: () => Date }).toDate === 'function') {
+          parsed[k] = (v as { toDate: () => Date }).toDate().toISOString();
+        } else {
+          parsed[k] = new Date().toISOString();
+        }
+      }
+      onData(parsed);
+    },
+    () => {
+      onData({});
+    },
+  );
 }
 
 export function subscribeUserBets(
@@ -227,6 +268,13 @@ export function subscribeUserBets(
           description: (raw.description as string | undefined) ?? '',
           legs: Array.isArray(raw.legs) ? (raw.legs as Bet['legs']) : undefined,
           isFreebet: typeof raw.isFreebet === 'boolean' ? raw.isFreebet : undefined,
+          aiVerified: typeof raw.aiVerified === 'boolean' ? raw.aiVerified : undefined,
+          createdAt:
+            raw.createdAt && typeof raw.createdAt === 'object' && 'toDate' in raw.createdAt
+              ? (raw.createdAt as { toDate: () => Date }).toDate().toISOString()
+              : typeof raw.createdAt === 'string'
+                ? raw.createdAt
+                : undefined,
         };
       });
       additions.sort(compare);
@@ -244,10 +292,10 @@ export function subscribeUserBets(
   );
 }
 
-export async function saveUserBet(uid: string, bet: Bet): Promise<void> {
+export async function saveUserBet(uid: string, bet: Bet, isNew = false): Promise<void> {
   if (!db) return;
   const betRef = doc(db, 'users', uid, 'bets', bet.id);
-  await setDoc(betRef, sanitizeBetForFirestore(bet));
+  await setDoc(betRef, sanitizeBetForFirestore(bet, isNew), isNew ? {} : { merge: true });
 }
 
 export async function deleteUserBet(uid: string, betId: string): Promise<void> {
@@ -277,7 +325,7 @@ export async function saveUserBetsBatch(uid: string, bets: Bet[]): Promise<void>
     const batch = writeBatch(db);
     for (const bet of chunk) {
       const betRef = doc(db, 'users', uid, 'bets', bet.id);
-      batch.set(betRef, sanitizeBetForFirestore(bet));
+      batch.set(betRef, sanitizeBetForFirestore(bet, true));
     }
     await batch.commit();
   }
@@ -408,8 +456,14 @@ export async function replaceUserBets(
   const bets = collection(db, 'users', uid, 'bets');
   const ledger = doc(db, 'users', uid, 'config', 'movements');
   const config = doc(db, 'users', uid, 'config', 'ref');
+  const strictLockDoc = doc(db, 'users', uid, 'strictLocks', 'index');
   await runTransaction(db, async tx => {
-    const current = await tx.get(ledger);
+    const [current, strictSnap] = await Promise.all([tx.get(ledger), tx.get(strictLockDoc)]);
+    const lockedMap = (strictSnap.data()?.locked as Record<string, unknown> | undefined) ?? {};
+    const touchesStrict = old.some((b) => (b.bankrollId || 'default') in lockedMap);
+    if (touchesStrict) {
+      throw new Error('No puedes sobrescribir apuestas en un Bankroll con Modo Estricto activo.');
+    }
     const source = current.exists() ? current : await tx.get(config);
     const movements: BankrollTransaction[] = source.data()?.transactions ?? [];
     // Movements are immutable. New IDs indicate a concurrent add, delete or restore.
@@ -418,7 +472,7 @@ export async function replaceUserBets(
       throw new Error('Movimientos modificados en otro dispositivo.');
     }
     for (const bet of old) tx.delete(doc(bets, bet.id));
-    for (const bet of next) tx.set(doc(bets, bet.id), sanitizeBetForFirestore(bet));
+    for (const bet of next) tx.set(doc(bets, bet.id), sanitizeBetForFirestore(bet, true));
     tx.set(ledger, ledgerPayload(ref.transactions ?? []));
     tx.set(config, refPayload(ref));
   });

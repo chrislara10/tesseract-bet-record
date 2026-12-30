@@ -77,6 +77,30 @@ describe('static SEO & edge discovery assets', () => {
     expect(html404).toContain('href="/"');
     expect(html404).not.toMatch(/<script\b/i);
   });
+
+  it('ships Android PWA/TWA-ready manifest.webmanifest with PNG/maskable icons and buyer copy', () => {
+    const raw = fs.readFileSync(path.join(ROOT, 'public/manifest.webmanifest'), 'utf8');
+    expect(raw).not.toContain('IA Visión');
+    const manifest = JSON.parse(raw) as {
+      icons: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
+    };
+
+    const requiredPngs = [
+      { file: 'public/icon-192.png', size: 192, src: '/icon-192.png' },
+      { file: 'public/icon-512.png', size: 512, src: '/icon-512.png' },
+      { file: 'public/icon-maskable-512.png', size: 512, src: '/icon-maskable-512.png' },
+    ];
+    for (const icon of requiredPngs) {
+      expect(manifest.icons.some((item) => item.src === icon.src && item.type === 'image/png')).toBe(
+        true,
+      );
+      const buf = fs.readFileSync(path.join(ROOT, icon.file));
+      expect(readPngDimensions(buf)).toEqual({ width: icon.size, height: icon.size });
+    }
+    expect(
+      manifest.icons.some((item) => item.src === '/icon-maskable-512.png' && item.purpose === 'maskable'),
+    ).toBe(true);
+  });
 });
 
 describe('index.html metadata, JSON-LD, CSP, and pre-hydration HTML', () => {

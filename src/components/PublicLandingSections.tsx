@@ -168,7 +168,7 @@ export function PublicLandingSections({
             Haz cálculos rápidos en tu navegador antes de meter un pick o auditar tu jornada.
           </p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <a
             className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi transition-colors no-underline"
             href="/calculadora-roi-apuestas/"
@@ -203,6 +203,24 @@ export function PublicLandingSections({
             <strong className="text-accent-hi">Calculadora de CLV →</strong>
             <span className="block text-sm text-ink-2 mt-2">
               Comprueba si tu cuota superó el precio de cierre del mercado.
+            </span>
+          </a>
+          <a
+            className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi transition-colors no-underline"
+            href="/calculadora-parlay/"
+          >
+            <strong className="text-accent-hi">Calculadora de Parlay →</strong>
+            <span className="block text-sm text-ink-2 mt-2">
+              Combina cuotas de varias selecciones y calcula el pago exacto.
+            </span>
+          </a>
+          <a
+            className="block rounded-2xl border border-rule p-5 bg-paper-2 hover:border-accent-hi transition-colors no-underline"
+            href="/calculadora-kelly/"
+          >
+            <strong className="text-accent-hi">Criterio de Kelly →</strong>
+            <span className="block text-sm text-ink-2 mt-2">
+              Calcula tu apuesta óptima según tu Bankroll, cuota y probabilidad.
             </span>
           </a>
         </div>
@@ -547,27 +565,27 @@ export function PublicLandingFooter({ onOpenInfo }: PublicLandingFooterProps) {
           <button
             type="button"
             onClick={() => onOpenInfo('privacy')}
-            className="min-h-[36px] px-1.5 inline-flex items-center hover:text-ink cursor-pointer"
+            className="min-h-[44px] px-2 inline-flex items-center hover:text-ink cursor-pointer"
           >
             Privacidad
           </button>
           <button
             type="button"
             onClick={() => onOpenInfo('terms')}
-            className="min-h-[36px] px-1.5 inline-flex items-center hover:text-ink cursor-pointer"
+            className="min-h-[44px] px-2 inline-flex items-center hover:text-ink cursor-pointer"
           >
             Términos
           </button>
           <button
             type="button"
             onClick={() => onOpenInfo('support')}
-            className="min-h-[36px] px-1.5 inline-flex items-center hover:text-ink cursor-pointer"
+            className="min-h-[44px] px-2 inline-flex items-center hover:text-ink cursor-pointer"
           >
             Soporte
           </button>
           <a
             href="mailto:soporte@vaultkeeper.bet?subject=Soporte%20VaultKeeper"
-            className="min-h-[36px] px-1.5 inline-flex items-center text-accent-hi hover:underline font-semibold"
+            className="min-h-[44px] px-2 inline-flex items-center text-accent-hi hover:underline font-semibold"
           >
             soporte@vaultkeeper.bet
           </a>

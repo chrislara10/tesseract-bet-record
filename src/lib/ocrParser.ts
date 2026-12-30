@@ -20,6 +20,7 @@ export interface ParsedBetSlip {
   isSgp?: boolean;
   detectedFields: string[];
   rawText: string;
+  scanReceiptId?: string;
 }
 
 export const MEXICO_SPORTSBOOKS = [

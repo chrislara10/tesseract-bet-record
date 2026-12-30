@@ -430,17 +430,22 @@ export async function scanBetSlipViaProxy(
   });
 
   const rawBody = await res.text();
-  let payload: { rawText?: string; error?: string; code?: string } = {};
+  let payload: { rawText?: string; scanReceiptId?: string; error?: string; code?: string } = {};
   if (rawBody.trim()) {
     try {
-      payload = JSON.parse(rawBody) as { rawText?: string; error?: string; code?: string };
+      payload = JSON.parse(rawBody) as {
+        rawText?: string;
+        scanReceiptId?: string;
+        error?: string;
+        code?: string;
+      };
     } catch {
       if (res.status === 402) {
         throw new PaywallRequiredError();
       }
       if (res.status === 503 || res.status === 504) {
         throw new Error(
-          `IA Visión agotó el tiempo de espera por alta demanda temporal (${res.status}).`,
+          `El escáner IA agotó el tiempo de espera por alta demanda temporal (${res.status}).`,
         );
       }
       throw new Error(`Respuesta inválida del servidor IA (${res.status}).`);
@@ -465,7 +470,11 @@ export async function scanBetSlipViaProxy(
   if (!res.ok || !payload.rawText) {
     throw new Error(payload.error || `Error del servidor IA (${res.status}).`);
   }
-  return normalizeGeminiResponse(payload.rawText, ref);
+  const normalized = normalizeGeminiResponse(payload.rawText, ref);
+  if (typeof payload.scanReceiptId === 'string' && payload.scanReceiptId.trim()) {
+    normalized.scanReceiptId = payload.scanReceiptId.trim();
+  }
+  return normalized;
 }
 
 /**

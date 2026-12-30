@@ -3,6 +3,7 @@ import { Download, Eye, EyeOff, Share2, X } from 'lucide-react';
 import {
   buildShareCardModel,
   canvasToPngBlob,
+  ensureShareCardFonts,
   renderShareCardToCanvas,
   type ShareCardAspect,
   type ShareCardInput,
@@ -24,9 +25,17 @@ export function ShareCardModal({ input, onClose, onNotify }: ShareCardModalProps
   const model = useMemo(() => buildShareCardModel(input, hideMoney), [input, hideMoney]);
 
   useEffect(() => {
-    if (canvasRef.current) {
-      renderShareCardToCanvas(canvasRef.current, model, aspect);
-    }
+    let active = true;
+    const draw = () => {
+      if (active && canvasRef.current) {
+        renderShareCardToCanvas(canvasRef.current, model, aspect);
+      }
+    };
+    draw();
+    void ensureShareCardFonts().then(draw);
+    return () => {
+      active = false;
+    };
   }, [model, aspect]);
 
   useEffect(() => {
@@ -47,7 +56,9 @@ export function ShareCardModal({ input, onClose, onNotify }: ShareCardModalProps
           ? `vaultkeeper-${input.year}-${input.monthLabel}-${aspect}.png`
           : input.kind === 'streak'
             ? `vaultkeeper-racha-${input.winStreak}W-${aspect}.png`
-            : `vaultkeeper-pick-${input.bet.betDate}-${aspect}.png`;
+            : input.kind === 'recap'
+              ? `vaultkeeper-recap-${input.period}-${aspect}.png`
+              : `vaultkeeper-pick-${input.bet.betDate}-${aspect}.png`;
       const file = new File([blob], fileName, { type: 'image/png' });
 
       if (
@@ -117,7 +128,7 @@ export function ShareCardModal({ input, onClose, onNotify }: ShareCardModalProps
             type="button"
             onClick={onClose}
             aria-label="Cerrar compartir"
-            className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-paper-2 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-paper-2 cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>

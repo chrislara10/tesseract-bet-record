@@ -8,6 +8,8 @@ import {
 } from 'firebase/auth';
 import {
   Check,
+  Copy,
+  ExternalLink,
   Lock,
   LogIn,
   Mail,
@@ -23,7 +25,12 @@ import {
   FREE_WELCOME_SCANS_PER_MONTH,
   isEarlyAdopterTimestamp,
 } from '../lib/cloudStore';
-import { trackEvent } from '../lib/telemetry';
+import {
+  captureReferralFromUrl,
+  getStoredReferral,
+  isEmbeddedWebView,
+  trackEvent,
+} from '../lib/telemetry';
 import { InfoModal, type InfoModalTab } from './InfoModal';
 import {
   PRIMARY_H1_TEXT,
@@ -68,14 +75,27 @@ function mapAuthError(err: unknown, mode: 'login' | 'register' | 'reset'): strin
 }
 
 export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateProps) {
+  const [refHandle] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? captureReferralFromUrl(window.location.search) : null,
+  );
+  const [inWebView] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? isEmbeddedWebView(navigator.userAgent) : false,
+  );
+  const [copiedUrl, setCopiedUrl] = useState(false);
   const [mode, setMode] = useState<'login' | 'register'>(() =>
-    typeof window !== 'undefined' && window.location.hash === '#registro' ? 'register' : 'login'
+    typeof window !== 'undefined' && (window.location.hash === '#registro' || Boolean(refHandle))
+      ? 'register'
+      : 'login',
   );
   useEffect(() => {
-    if (window.location.hash === '#registro' || window.location.hash === '#acceso') {
+    if (
+      window.location.hash === '#registro' ||
+      window.location.hash === '#acceso' ||
+      Boolean(refHandle)
+    ) {
       document.getElementById('acceso')?.scrollIntoView({ block: 'center' });
     }
-  }, []);
+  }, [refHandle]);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -88,7 +108,19 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
 
   function getEntrySource(): string {
     if (typeof window === 'undefined') return 'direct';
+    if (refHandle || getStoredReferral()) return 'public_bankroll_ref';
     return window.location.hash === '#registro' ? 'calculator_cta' : 'landing';
+  }
+
+  async function handleCopyCurrentUrl() {
+    if (typeof window === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2500);
+    } catch {
+      // ignore clipboard errors inside restricted WebViews
+    }
   }
 
   function handleStartDemo(placement: string) {
@@ -130,7 +162,15 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
     setLoading(true);
     try {
       await signInWithPopup(auth, googleProvider);
-      trackEvent('auth_signup_completed', { method: 'google', source: getEntrySource() });
+      const activeRef = refHandle ?? getStoredReferral();
+      trackEvent('auth_signup_completed', {
+        method: 'google',
+        source: getEntrySource(),
+        ref_handle: activeRef,
+      });
+      if (activeRef) {
+        trackEvent('signup_from_ref', { method: 'google', ref_handle: activeRef });
+      }
     } catch (err) {
       setError(mapAuthError(err, 'login'));
     } finally {
@@ -154,7 +194,15 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
         if (displayName.trim()) {
           await updateProfile(cred.user, { displayName: displayName.trim() });
         }
-        trackEvent('auth_signup_completed', { method: 'email', source: getEntrySource() });
+        const activeRef = refHandle ?? getStoredReferral();
+        trackEvent('auth_signup_completed', {
+          method: 'email',
+          source: getEntrySource(),
+          ref_handle: activeRef,
+        });
+        if (activeRef) {
+          trackEvent('signup_from_ref', { method: 'email', ref_handle: activeRef });
+        }
       } else {
         await signInWithEmailAndPassword(auth, email.trim(), password);
       }
@@ -263,12 +311,17 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                 </li>
               </ul>
 
-              <a href="#calculadoras" className="md:hidden inline-block py-2 text-sm font-semibold text-accent-hi">Ver calculadoras gratuitas →</a>
-              <div className="hidden sm:flex flex-wrap items-center gap-3 pt-2">
+              <a
+                href="#calculadoras"
+                className="md:hidden inline-flex items-center min-h-[44px] text-sm font-semibold text-accent-hi"
+              >
+                Ver calculadoras gratuitas →
+              </a>
+              <div className="flex flex-wrap items-center gap-3 pt-1 sm:pt-2">
                 <a
                   href="#acceso"
                   onClick={() => selectAuthMode('register')}
-                  className="bj-btn-primary py-2.5 px-5 no-underline"
+                  className="bj-btn-primary min-h-[44px] py-2.5 px-5 no-underline"
                 >
                   <UserPlus className="w-4 h-4" aria-hidden="true" />
                   <span>Crear cuenta gratis</span>
@@ -276,7 +329,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                 <button
                   type="button"
                   onClick={() => handleStartDemo('hero')}
-                  className="bj-btn-secondary py-2.5 px-5"
+                  className="bj-btn-secondary min-h-[44px] py-2.5 px-5"
                 >
                   <Play className="w-4 h-4 text-accent-hi" aria-hidden="true" />
                   <span>Probar demo sin cuenta</span>
@@ -294,26 +347,61 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                   </h2>
                   <p className="text-[11px] text-faint leading-relaxed">
                     {isEarlyAdopterTimestamp()
-                      ? `Promo lanzamiento (hasta 31 dic): conserva ${FREE_MAX_BANKROLLS_BETA} Bankrolls gratis de por vida · ${FREE_WELCOME_SCANS_PER_MONTH} escaneos el 1er mes (${FREE_RECURRING_SCANS_PER_MONTH}/mes después) · Sin tarjeta.`
+                      ? `Promo fundadores (hasta 31 mar 2027): conserva ${FREE_MAX_BANKROLLS_BETA} Bankrolls gratis de por vida · ${FREE_WELCOME_SCANS_PER_MONTH} escaneos el 1er mes (${FREE_RECURRING_SCANS_PER_MONTH}/mes después) · Sin tarjeta.`
                       : `Plan gratis: 1 Bankroll, ${FREE_WELCOME_SCANS_PER_MONTH} escaneos el 1er mes (${FREE_RECURRING_SCANS_PER_MONTH}/mes después) y registro manual ilimitado · Sin tarjeta.`}
                   </p>
+                  {refHandle && (
+                    <div className="text-xs px-3 py-2 rounded-xl bg-accent-soft/60 border border-accent/30 text-accent-hi font-medium">
+                      Invitado desde <span className="font-mono font-bold">@{refHandle}</span> · Crea tu cuenta gratis para llevar tu Bankroll.
+                    </div>
+                  )}
                 </div>
 
-                <button
-                  type="button"
-                  disabled={authBusy}
-                  onClick={handleGoogle}
-                  className="w-full py-2.5 px-4 rounded-pill border border-rule bg-card hover:bg-paper-2 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold text-ink flex items-center justify-center gap-2.5 shadow-sm transition-colors cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4 text-accent" aria-hidden="true" />
-                  <span>Continuar con Google</span>
-                </button>
+                {inWebView && (
+                  <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 space-y-2 text-xs text-amber-100">
+                    <p className="leading-relaxed">
+                      <strong>¿Abriste desde Telegram, TikTok o Instagram?</strong> Regístrate con tu correo aquí abajo, o abre en Chrome/Safari para entrar con Google.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleCopyCurrentUrl}
+                      className="min-h-[44px] px-3 inline-flex items-center gap-1.5 rounded-lg border border-amber-300/40 bg-amber-500/15 hover:bg-amber-500/25 text-xs font-semibold text-amber-50 cursor-pointer"
+                    >
+                      {copiedUrl ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Enlace copiado</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Copiar enlace para Chrome / Safari</span>
+                          <ExternalLink className="w-3 h-3 opacity-80" aria-hidden="true" />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
 
-                <div className="flex items-center gap-3 text-xs text-muted">
-                  <div className="h-px flex-1 bg-rule" />
-                  <span>o con tu correo</span>
-                  <div className="h-px flex-1 bg-rule" />
-                </div>
+                {!inWebView && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={handleGoogle}
+                      className="w-full min-h-[44px] py-2.5 px-4 rounded-pill border border-rule bg-card hover:bg-paper-2 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold text-ink flex items-center justify-center gap-2.5 shadow-sm transition-colors cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4 text-accent" aria-hidden="true" />
+                      <span>Continuar con Google</span>
+                    </button>
+
+                    <div className="flex items-center gap-3 text-xs text-muted">
+                      <div className="h-px flex-1 bg-rule" />
+                      <span>o con tu correo</span>
+                      <div className="h-px flex-1 bg-rule" />
+                    </div>
+                  </>
+                )}
 
                 <form onSubmit={handleEmailSubmit} className="space-y-3.5">
                   {error && (
@@ -385,7 +473,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                           type="button"
                           disabled={authBusy}
                           onClick={handleResetPassword}
-                          className="min-h-[32px] px-1 inline-flex items-center text-[11px] font-semibold text-accent-hi hover:underline disabled:opacity-50 cursor-pointer"
+                          className="min-h-[44px] px-1 inline-flex items-center text-[11px] font-semibold text-accent-hi hover:underline disabled:opacity-50 cursor-pointer"
                         >
                           ¿Olvidaste tu contraseña?
                         </button>
@@ -412,7 +500,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                     </div>
                   </div>
 
-                  <button type="submit" disabled={authBusy} className="bj-btn-primary w-full py-2.5">
+                  <button type="submit" disabled={authBusy} className="bj-btn-primary w-full min-h-[44px] py-2.5">
                     {mode === 'login' ? (
                       <>
                         <LogIn className="w-4 h-4" aria-hidden="true" />
@@ -439,11 +527,23 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                   </button>
                 </form>
 
+                {inWebView && (
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={handleGoogle}
+                    className="w-full min-h-[44px] py-2.5 px-4 rounded-pill border border-rule bg-card hover:bg-paper-2 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-muted flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                    <span>Intentar continuar con Google</span>
+                  </button>
+                )}
+
                 <div className="flex flex-col items-center gap-1 pt-2 border-t border-rule text-xs">
                   <button
                     type="button"
                     onClick={() => selectAuthMode(mode === 'login' ? 'register' : 'login')}
-                    className="min-h-[36px] px-2 inline-flex items-center font-semibold text-accent hover:text-accent-hi cursor-pointer"
+                    className="min-h-[44px] px-2 inline-flex items-center font-semibold text-accent hover:text-accent-hi cursor-pointer"
                   >
                     {mode === 'login'
                       ? '¿Primera vez aquí? Crea tu cuenta gratis'
@@ -452,7 +552,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                   <button
                     type="button"
                     onClick={() => handleStartDemo('auth_card')}
-                    className="min-h-[36px] px-2 inline-flex items-center text-muted hover:text-ink cursor-pointer"
+                    className="min-h-[44px] px-2 inline-flex items-center text-muted hover:text-ink cursor-pointer"
                   >
                     Entrar en modo demo sin cuenta
                   </button>
@@ -460,7 +560,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                     <button
                       type="button"
                       onClick={() => setInfoTab('privacy')}
-                      className="min-h-[36px] px-1.5 inline-flex items-center hover:text-ink cursor-pointer"
+                      className="min-h-[44px] px-2 inline-flex items-center hover:text-ink cursor-pointer"
                     >
                       Privacidad
                     </button>
@@ -468,7 +568,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                     <button
                       type="button"
                       onClick={() => setInfoTab('terms')}
-                      className="min-h-[36px] px-1.5 inline-flex items-center hover:text-ink cursor-pointer"
+                      className="min-h-[44px] px-2 inline-flex items-center hover:text-ink cursor-pointer"
                     >
                       Términos
                     </button>
@@ -476,7 +576,7 @@ export function AuthGate({ onContinueDemo, authInitializing = false }: AuthGateP
                     <button
                       type="button"
                       onClick={() => setInfoTab('support')}
-                      className="min-h-[36px] px-1.5 inline-flex items-center hover:text-ink cursor-pointer"
+                      className="min-h-[44px] px-2 inline-flex items-center hover:text-ink cursor-pointer"
                     >
                       Soporte
                     </button>

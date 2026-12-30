@@ -83,9 +83,12 @@ describe('AuthGate unified public landing', () => {
       const matching = buttons.filter((b) => b.includes(label));
       expect(matching.length).toBeGreaterThan(0);
       for (const btn of matching) {
-        expect(btn).toMatch(/bj-btn-(primary|secondary)|min-h-\[(3[2-9]|4\d)px\]/);
+        expect(btn).toMatch(/bj-btn-(primary|secondary)|min-h-\[44px\]/);
       }
     }
+
+    expect(html).toContain('/calculadora-parlay/');
+    expect(html).toContain('/calculadora-kelly/');
   });
 
   it('uses buyer-centric copy ("Escanea tickets con IA") and strips internal technical jargon', () => {

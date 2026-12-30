@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
@@ -6,6 +7,17 @@ import { defineSecret } from 'firebase-functions/params';
 import { GoogleGenAI } from '@google/genai';
 import Stripe from 'stripe';
 import { applyBillingEvent } from './billing';
+import {
+  cascadeDeletePublicBankrollsService,
+  checkHandleAvailabilityService,
+  publishBankrollService,
+  recordAndClaimReferralBonusService,
+  REFERRAL_MONTHLY_CAP_SCANS,
+  SCAN_RECEIPT_TTL_MS,
+  syncPublicBankrollService,
+  unpublishBankrollService,
+  verifyScannedBetService,
+} from './publicBankrollService';
 
 initializeApp();
 const db = getFirestore();
@@ -354,9 +366,14 @@ export const scanBetSlip = onRequest(
             createdAtMs == null ||
             !Number.isFinite(createdAtMs) ||
             nowMs - createdAtMs <= FREE_WELCOME_WINDOW_MS;
-          const freeLimit = isWelcome
+          const baseFreeLimit = isWelcome
             ? FREE_WELCOME_SCANS_PER_MONTH
             : FREE_RECURRING_SCANS_PER_MONTH;
+          const referralBonus = Math.min(
+            REFERRAL_MONTHLY_CAP_SCANS,
+            Math.max(0, Number(usageData.referralBonusScans ?? 0)),
+          );
+          const freeLimit = baseFreeLimit + referralBonus;
 
           if (used >= freeLimit) {
             return {
@@ -426,11 +443,16 @@ export const scanBetSlip = onRequest(
         `Known leagues in this tracker: ${leaguesHint}.`,
       ].join('\n');
 
-      const modelsToTry = [GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS];
+      // Cap total fallback cascade to 2 models / 25s deadline; fast-fail 429 so client drops to local fallback quickly
+      const modelsToTry = [GEMINI_MODEL, GEMINI_FALLBACK_MODELS[0]];
+      const cascadeStartedAt = Date.now();
+      const CASCADE_DEADLINE_MS = 25_000;
       let rawOutputText = '';
       let lastModelErr: unknown = null;
 
       for (const candidateModel of modelsToTry) {
+        const remainingMs = CASCADE_DEADLINE_MS - (Date.now() - cascadeStartedAt);
+        if (remainingMs < 3_000) break;
         try {
           const interaction = await ai.interactions.create(
             {
@@ -450,7 +472,7 @@ export const scanBetSlip = onRequest(
               },
             },
             {
-              timeout_ms: 16_000,
+              timeout_ms: Math.min(14_000, remainingMs),
               retries: { strategy: 'none' },
             },
           );
@@ -462,13 +484,16 @@ export const scanBetSlip = onRequest(
             (modelErr as { status?: number; statusCode?: number })?.status ??
             (modelErr as { statusCode?: number })?.statusCode;
           const msg = modelErr instanceof Error ? modelErr.message : String(modelErr);
+          if (status === 429) {
+            console.warn(`scanBetSlip 429 rate-limit on ${candidateModel}; fast-failing to client fallback.`);
+            throw modelErr;
+          }
           const isTransient =
-            status === 429 ||
             status === 500 ||
             status === 502 ||
             status === 503 ||
             status === 504 ||
-            /503|429|timeout|high demand|service_unavailable|aborted/i.test(msg);
+            /503|timeout|high demand|service_unavailable|aborted/i.test(msg);
           console.warn(`scanBetSlip model ${candidateModel} failed (transient=${isTransient}):`, msg);
           if (!isTransient) throw modelErr;
         }
@@ -478,7 +503,38 @@ export const scanBetSlip = onRequest(
         throw lastModelErr ?? new Error('Empty response from Gemini Vision models');
       }
 
-      res.status(200).json({ rawText: rawOutputText });
+      // Mint a short-lived server-only scanReceipt so `verifyScannedBet` can attest provenance without client spoofing
+      let scanReceiptId: string | undefined;
+      try {
+        const parsedSlip = JSON.parse(rawOutputText) as {
+          odds?: number;
+          betAmount?: number;
+          result?: string;
+          betDate?: string;
+          sportsbook?: string;
+        };
+        const imageSha256 = createHash('sha256').update(imageBase64).digest('hex');
+        scanReceiptId = randomUUID();
+        const receiptNow = Date.now();
+        await db.doc(`users/${uid}/scanReceipts/${scanReceiptId}`).set({
+          imageSha256,
+          extracted: {
+            odds: typeof parsedSlip.odds === 'number' ? parsedSlip.odds : null,
+            betAmount: typeof parsedSlip.betAmount === 'number' ? parsedSlip.betAmount : null,
+            result: typeof parsedSlip.result === 'string' ? parsedSlip.result : null,
+            betDate: typeof parsedSlip.betDate === 'string' ? parsedSlip.betDate : null,
+            sportsbook: typeof parsedSlip.sportsbook === 'string' ? parsedSlip.sportsbook.slice(0, 60) : null,
+          },
+          consumed: false,
+          createdAtMs: receiptNow,
+          expiresAtMs: receiptNow + SCAN_RECEIPT_TTL_MS,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      } catch (receiptErr) {
+        console.warn('scanBetSlip receipt creation skipped:', receiptErr);
+      }
+
+      res.status(200).json({ rawText: rawOutputText, ...(scanReceiptId ? { scanReceiptId } : {}) });
     } catch (err) {
       console.error('scanBetSlip Gemini error:', err);
       if (reserved) {
@@ -494,7 +550,7 @@ export const scanBetSlip = onRequest(
           console.error('scanBetSlip quota rollback error:', rollbackErr);
         }
       }
-      res.status(502).json({ error: 'No se pudo procesar la imagen con IA Visión. Intenta de nuevo.' });
+      res.status(502).json({ error: 'No se pudo leer el boleto automáticamente. Intenta de nuevo o captúralo manual.' });
     }
   },
 );
@@ -692,6 +748,7 @@ export const deleteMyAccount = onRequest(
     }
 
     try {
+      await cascadeDeletePublicBankrollsService(db, uid, Date.now(), FieldValue.serverTimestamp());
       await db.collection('stripe_links').doc(uid).delete();
       await db.recursiveDelete(userRef);
       await authAdmin.deleteUser(uid);
@@ -699,6 +756,216 @@ export const deleteMyAccount = onRequest(
     } catch (err) {
       console.error('deleteMyAccount cleanup error:', err);
       res.status(500).json({ error: 'No se pudo completar la eliminación de tu cuenta.' });
+    }
+  },
+);
+
+/**
+ * Checks whether a public bankroll handle is valid and available.
+ */
+export const checkHandleAvailability = onRequest(
+  { cors: ALLOWED_ORIGINS, maxInstances: 10 },
+  async (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      res.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
+    const uid = await requireUid(req.headers.authorization);
+    if (!uid) {
+      res.status(401).json({ error: 'No autorizado.' });
+      return;
+    }
+    const rawHandle =
+      req.method === 'GET'
+        ? String(req.query.handle ?? '')
+        : String(((req.body ?? {}) as { handle?: string }).handle ?? '');
+    try {
+      const result = await checkHandleAvailabilityService(db, rawHandle);
+      if (!result.ok) {
+        res.status(result.status).json({ code: result.code, error: result.error });
+        return;
+      }
+      res.status(200).json(result);
+    } catch (err) {
+      console.error('checkHandleAvailability error:', err);
+      res.status(500).json({ error: 'No se pudo verificar el alias.' });
+    }
+  },
+);
+
+/**
+ * Publishes or updates a bounded (<40 KB) public bankroll snapshot and optional irreversible Strict Mode lock.
+ */
+export const publishBankroll = onRequest(
+  { cors: ALLOWED_ORIGINS, maxInstances: 10 },
+  async (req, res) => {
+    if (req.method !== 'POST') {
+      res.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
+    const uid = await requireUid(req.headers.authorization);
+    if (!uid) {
+      res.status(401).json({ error: 'No autorizado.' });
+      return;
+    }
+    const body = (req.body ?? {}) as {
+      bankrollId?: string;
+      handle?: string;
+      unitsOnly?: boolean;
+      unitValueOverride?: number;
+      strictMode?: boolean;
+      displayName?: string;
+    };
+    try {
+      const result = await publishBankrollService(db, {
+        uid,
+        bankrollId: String(body.bankrollId ?? 'default'),
+        handle: String(body.handle ?? ''),
+        unitsOnly: body.unitsOnly !== false,
+        unitValueOverride: typeof body.unitValueOverride === 'number' ? body.unitValueOverride : undefined,
+        strictMode: Boolean(body.strictMode),
+        displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
+        serverTimestamp: FieldValue.serverTimestamp(),
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ code: result.code, error: result.error });
+        return;
+      }
+      res.status(200).json({ url: result.url, snapshot: result.snapshot });
+    } catch (err) {
+      console.error('publishBankroll error:', err);
+      res.status(500).json({ error: 'No se pudo publicar tu Bankroll.' });
+    }
+  },
+);
+
+/**
+ * Pauses a public bankroll (renders private state while reserving the handle for its owner).
+ */
+export const unpublishBankroll = onRequest(
+  { cors: ALLOWED_ORIGINS, maxInstances: 10 },
+  async (req, res) => {
+    if (req.method !== 'POST') {
+      res.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
+    const uid = await requireUid(req.headers.authorization);
+    if (!uid) {
+      res.status(401).json({ error: 'No autorizado.' });
+      return;
+    }
+    const handle = String(((req.body ?? {}) as { handle?: string }).handle ?? '');
+    try {
+      const result = await unpublishBankrollService(db, uid, handle);
+      if (!result.ok) {
+        res.status(result.status).json({ code: result.code, error: result.error });
+        return;
+      }
+      res.status(200).json(result);
+    } catch (err) {
+      console.error('unpublishBankroll error:', err);
+      res.status(500).json({ error: 'No se pudo pausar tu Bankroll público.' });
+    }
+  },
+);
+
+/**
+ * Rate-limited (10s) refresh of an active public bankroll projection after bet changes.
+ */
+export const syncPublicBankroll = onRequest(
+  { cors: ALLOWED_ORIGINS, maxInstances: 10 },
+  async (req, res) => {
+    if (req.method !== 'POST') {
+      res.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
+    const uid = await requireUid(req.headers.authorization);
+    if (!uid) {
+      res.status(401).json({ error: 'No autorizado.' });
+      return;
+    }
+    const bankrollId = String(((req.body ?? {}) as { bankrollId?: string }).bankrollId ?? 'default');
+    try {
+      const result = await syncPublicBankrollService(db, uid, bankrollId);
+      if (!result.ok) {
+        res.status(result.status).json({ code: result.code, error: result.error });
+        return;
+      }
+      res.status(200).json(result);
+    } catch (err) {
+      console.error('syncPublicBankroll error:', err);
+      res.status(500).json({ error: 'No se pudo actualizar tu Bankroll público.' });
+    }
+  },
+);
+
+/**
+ * Atomically verifies a saved bet against its server-issued scanReceipt and stamps `aiVerified: true` on exact match.
+ */
+export const verifyScannedBet = onRequest(
+  { cors: ALLOWED_ORIGINS, maxInstances: 10 },
+  async (req, res) => {
+    if (req.method !== 'POST') {
+      res.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
+    const uid = await requireUid(req.headers.authorization);
+    if (!uid) {
+      res.status(401).json({ error: 'No autorizado.' });
+      return;
+    }
+    const body = (req.body ?? {}) as { betId?: string; scanReceiptId?: string };
+    try {
+      const result = await verifyScannedBetService(db, {
+        uid,
+        betId: String(body.betId ?? ''),
+        scanReceiptId: String(body.scanReceiptId ?? ''),
+        serverTimestamp: FieldValue.serverTimestamp(),
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ code: result.code, error: result.error });
+        return;
+      }
+      res.status(200).json(result);
+    } catch (err) {
+      console.error('verifyScannedBet error:', err);
+      res.status(500).json({ error: 'No se pudo verificar el recibo de escaneo.' });
+    }
+  },
+);
+
+/**
+ * Records first-touch `?ref={handle}` referral and credits +5 free AI scans (cap +25/month)
+ * once the referred user has verified email and saved >= 1 bet.
+ */
+export const claimReferralBonus = onRequest(
+  { cors: ALLOWED_ORIGINS, maxInstances: 10 },
+  async (req, res) => {
+    if (req.method !== 'POST') {
+      res.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
+    const decoded = await requireDecodedToken(req.headers.authorization);
+    if (!decoded) {
+      res.status(401).json({ error: 'No autorizado.' });
+      return;
+    }
+    const body = (req.body ?? {}) as { refHandle?: string | null };
+    const isEmailVerified =
+      decoded.email_verified === true ||
+      decoded.firebase?.sign_in_provider === 'google.com';
+    try {
+      const result = await recordAndClaimReferralBonusService(db, {
+        uid: decoded.uid,
+        emailVerified: isEmailVerified,
+        isDisposable: isDisposableEmail(decoded.email),
+        refHandle: body.refHandle ?? null,
+        serverTimestamp: FieldValue.serverTimestamp(),
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      console.error('claimReferralBonus error:', err);
+      res.status(500).json({ error: 'No se pudo procesar el bono de referido.' });
     }
   },
 );

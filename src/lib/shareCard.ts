@@ -1,5 +1,6 @@
 import type { ComputedBet } from '../types/bet';
 import { formatCurrency, formatOdds, formatPct } from './betMath';
+import { generateQrMatrix } from './qrMatrix';
 
 export interface CalendarShareInput {
   kind: 'calendar';
@@ -14,6 +15,8 @@ export interface CalendarShareInput {
   roi: number | null;
   unitValue: number;
   settledCount: number;
+  publicHandle?: string;
+  strictMode?: boolean;
 }
 
 export interface BetShareInput {
@@ -21,6 +24,8 @@ export interface BetShareInput {
   bet: ComputedBet;
   bankrollName: string;
   unitValue: number;
+  publicHandle?: string;
+  strictMode?: boolean;
 }
 
 export interface StreakShareInput {
@@ -34,9 +39,32 @@ export interface StreakShareInput {
   recentWins: string[];
   bankrollName: string;
   unitValue: number;
+  publicHandle?: string;
+  strictMode?: boolean;
 }
 
-export type ShareCardInput = CalendarShareInput | BetShareInput | StreakShareInput;
+export interface RecapShareInput {
+  kind: 'recap';
+  period: 'weekly' | 'monthly';
+  periodLabel: string;
+  bankrollName: string;
+  netProfit: number;
+  wins: number;
+  losses: number;
+  pushes?: number;
+  roi: number | null;
+  unitValue: number;
+  settledCount: number;
+  highlights?: string[];
+  publicHandle?: string;
+  strictMode?: boolean;
+}
+
+export type ShareCardInput =
+  | CalendarShareInput
+  | BetShareInput
+  | StreakShareInput
+  | RecapShareInput;
 export type ShareCardAspect = 'story' | 'post';
 
 export interface ShareCardMetric {
@@ -46,7 +74,7 @@ export interface ShareCardMetric {
 }
 
 export interface ShareCardModel {
-  kind: 'calendar' | 'bet' | 'streak';
+  kind: 'calendar' | 'bet' | 'streak' | 'recap';
   badge: string;
   headline: string;
   subline: string;
@@ -56,6 +84,8 @@ export interface ShareCardModel {
   metrics: ShareCardMetric[];
   details: string[];
   footerRight: string;
+  publicHandle?: string;
+  strictMode?: boolean;
 }
 
 export function truncateText(text: string, maxLen: number): string {
@@ -98,121 +128,126 @@ export function buildCalendarShareModel(
     badge: `RESUMEN MENSUAL · ${truncateText(input.bankrollName.toUpperCase(), 20)}`,
     headline: `${input.monthLabel.charAt(0).toUpperCase() + input.monthLabel.slice(1)} ${input.year}`,
     subline: `${input.settledCount} apuesta(s) liquidadas · ${input.winDays} días verdes / ${input.lossDays} rojos`,
-    heroLabel: hideMoney ? 'RENDIMIENTO EN UNIDADES' : 'BENEFICIO NETO DEL MES',
+    heroLabel: hideMoney ? 'RENDIMIENTO DEL MES (U)' : 'BALANCE NETO DEL MES',
     heroValue,
     heroTone: tone,
     metrics: [
       {
-        label: 'ROI DEL MES',
+        label: 'ROI MES',
         value: formatPct(input.roi, 1, true),
         tone: (input.roi ?? 0) > 0 ? 'positive' : (input.roi ?? 0) < 0 ? 'negative' : 'neutral',
       },
       {
-        label: 'MEJOR DÍA',
-        value: hideMoney
-          ? formatUnitsSigned(input.bestDay, input.unitValue, null)
-          : formatCurrency(input.bestDay, true),
-        tone: input.bestDay > 0 ? 'positive' : 'neutral',
+        label: 'DÍAS VERDES',
+        value: `${input.winDays}G / ${input.lossDays}P`,
+        tone: input.winDays >= input.lossDays ? 'positive' : 'negative',
       },
       {
-        label: 'PEOR DÍA',
-        value: hideMoney
-          ? formatUnitsSigned(input.worstDay, input.unitValue, null)
-          : formatCurrency(input.worstDay, true),
-        tone: input.worstDay < 0 ? 'negative' : 'neutral',
+        label: 'MEJOR DÍA',
+        value:
+          input.bestDay > 0
+            ? hideMoney
+              ? formatUnitsSigned(input.bestDay, input.unitValue, null)
+              : formatCurrency(input.bestDay, true)
+            : '—',
+        tone: input.bestDay > 0 ? 'positive' : 'neutral',
       },
     ],
     details: [
       hideMoney
-        ? 'Modo privacidad activo · montos convertidos a unidades'
-        : 'Seguimiento verificado en VaultKeeper',
+        ? 'Montos privados ocultos · Métricas en Unidades y ROI'
+        : `Peor día: ${input.worstDay < 0 ? formatCurrency(input.worstDay, true) : 'Sin días en rojo'}`,
+      'Escanea tus boletos con IA en vaultkeeper.bet',
     ],
-    footerRight: hideMoney ? 'Unidades reales' : 'Control de Bankroll',
+    footerRight: 'Control de Bankroll gratis',
+    publicHandle: input.publicHandle,
+    strictMode: input.strictMode,
   };
 }
 
-export function buildBetShareModel(
-  input: BetShareInput,
-  hideMoney: boolean,
-): ShareCardModel {
+export function buildBetShareModel(input: BetShareInput, hideMoney: boolean): ShareCardModel {
   const { bet } = input;
-  const profit = bet.profit ?? 0;
+  const isSettled = bet.result !== 'Pending';
+  const profitVal = isSettled ? (bet.profit ?? 0) : bet.toWin;
   const tone: 'positive' | 'negative' | 'neutral' =
-    bet.result === 'Win' ? 'positive' : bet.result === 'Loss' ? 'negative' : 'neutral';
+    bet.result === 'Win'
+      ? 'positive'
+      : bet.result === 'Loss'
+        ? 'negative'
+        : isSettled
+          ? 'neutral'
+          : 'positive';
 
-  const title = truncateText(
-    bet.team || `${bet.league} ${bet.betType}`,
-    46,
-  );
-  const heroValue =
-    bet.result === 'Push'
-      ? 'NULA (PUSH)'
-      : hideMoney
-        ? formatUnitsSigned(profit, input.unitValue, bet.roi)
-        : formatCurrency(profit, true);
+  const heroValue = hideMoney
+    ? formatUnitsSigned(profitVal, input.unitValue, bet.roi)
+    : formatCurrency(profitVal, true);
 
-  const legLines = (bet.legs ?? [])
-    .slice(0, 4)
-    .map((leg) =>
-      truncateText(
-        `${leg.selection || leg.matchup}${leg.odds != null ? ` (${formatOdds(leg.odds)})` : ''}`,
-        52,
-      ),
-    );
-  if ((bet.legs?.length ?? 0) > 4) {
-    legLines.push(`+${(bet.legs?.length ?? 0) - 4} selección(es) más`);
-  }
+  const legsDetails =
+    bet.legs && bet.legs.length >= 2
+      ? bet.legs.slice(0, 3).map((leg) =>
+          truncateText(
+            `${leg.selection}${leg.matchup ? ` (${leg.matchup})` : ''}`,
+            52,
+          ),
+        )
+      : [
+          `${bet.league} · ${bet.betType}${bet.isFreebet ? ' · Freebet (SNR)' : ''}`,
+          `${bet.sportsbook} · ${bet.betDate}`,
+        ];
+
+  const statusTag =
+    bet.result === 'Win'
+      ? 'GANADA'
+      : bet.result === 'Loss'
+        ? 'PERDIDA'
+        : bet.result === 'Push'
+          ? 'PUSH'
+          : 'EN JUEGO';
 
   return {
     kind: 'bet',
-    badge: `${bet.league.toUpperCase()} · ${bet.betCategory.toUpperCase()} · ${bet.result.toUpperCase()}`,
-    headline: title,
-    subline: `${bet.sportsbook} · ${bet.betDate} · ${bet.betType}`,
-    heroLabel:
-      bet.result === 'Win'
-        ? hideMoney
-          ? 'GANANCIA EN UNIDADES'
-          : 'GANANCIA NETA'
-        : bet.result === 'Loss'
-          ? hideMoney
-            ? 'RESULTADO EN UNIDADES'
-            : 'RESULTADO'
-          : 'ESTADO',
+    badge: `${statusTag} · ${bet.betCategory.toUpperCase()} · ${truncateText(bet.sportsbook.toUpperCase(), 14)}`,
+    headline: truncateText(bet.team || `${bet.league} ${bet.betType}`, 46),
+    subline: `${bet.league} · ${bet.betDate} · ${input.bankrollName}`,
+    heroLabel: isSettled
+      ? hideMoney
+        ? 'RESULTADO EN UNIDADES'
+        : 'GANANCIA / PÉRDIDA'
+      : hideMoney
+        ? 'POR GANAR (U)'
+        : 'POR GANAR',
     heroValue,
     heroTone: tone,
     metrics: [
       {
-        label: 'CUOTA (ODDS)',
+        label: 'MOMIO',
         value: formatOdds(bet.odds),
-        tone: 'neutral',
+        tone: bet.odds > 0 ? 'positive' : 'neutral',
       },
       {
-        label: hideMoney ? 'STAKE (U)' : 'IMPORTE',
+        label: hideMoney ? 'UNIDADES' : 'APUESTA',
         value: hideMoney
           ? formatUnitsUnsigned(bet.betAmount, input.unitValue)
           : formatCurrency(bet.betAmount),
         tone: 'neutral',
       },
       {
-        label: bet.clv != null ? 'CLV' : 'ROI',
-        value: bet.clv != null ? formatPct(bet.clv, 2, true) : formatPct(bet.roi, 1, true),
+        label: bet.clv != null ? 'CLV' : 'ESTADO',
+        value: bet.clv != null ? formatPct(bet.clv, 1, true) : bet.result,
         tone:
-          (bet.clv ?? bet.roi ?? 0) > 0
-            ? 'positive'
-            : (bet.clv ?? bet.roi ?? 0) < 0
-              ? 'negative'
-              : 'neutral',
+          bet.clv != null
+            ? bet.clv > 0
+              ? 'positive'
+              : bet.clv < 0
+                ? 'negative'
+                : 'neutral'
+            : tone,
       },
     ],
-    details:
-      legLines.length > 0
-        ? legLines
-        : [
-            bet.player
-              ? truncateText(`${bet.player}${bet.propTarget ? ` — ${bet.propTarget}` : ''}`, 52)
-              : `Ticket registrado en ${bet.sportsbook}`,
-          ],
-    footerRight: hideMoney ? 'Modo privacidad' : 'Control de Bankroll',
+    details: legsDetails,
+    footerRight: 'Escanea boletos con IA',
+    publicHandle: input.publicHandle,
+    strictMode: input.strictMode,
   };
 }
 
@@ -236,7 +271,7 @@ export function buildStreakShareModel(
       ? input.recentWins.slice(0, 3).map((item) => truncateText(item, 52))
       : [
           hideMoney
-            ? 'Seguimiento verificado en unidades · vaultkeeper.bet'
+            ? 'Seguimiento en unidades · vaultkeeper.bet'
             : 'Control real de Bankroll · vaultkeeper.bet',
         ];
 
@@ -277,13 +312,91 @@ export function buildStreakShareModel(
     ],
     details,
     footerRight: 'Lleva tu bankroll gratis',
+    publicHandle: input.publicHandle,
+    strictMode: input.strictMode,
+  };
+}
+
+export function buildRecapShareModel(
+  input: RecapShareInput,
+  hideMoney: boolean,
+): ShareCardModel {
+  const tone: 'positive' | 'negative' | 'neutral' =
+    input.netProfit > 0 ? 'positive' : input.netProfit < 0 ? 'negative' : 'neutral';
+  const settled = input.wins + input.losses;
+  const winRate = settled > 0 ? input.wins / settled : null;
+  const heroValue = hideMoney
+    ? formatUnitsSigned(input.netProfit, input.unitValue, input.roi)
+    : formatCurrency(input.netProfit, true);
+
+  const periodTitle = input.period === 'weekly' ? 'RECAP SEMANAL' : 'RECAP MENSUAL';
+  const recordText =
+    input.pushes && input.pushes > 0
+      ? `${input.wins}W-${input.losses}L-${input.pushes}P`
+      : `${input.wins}W-${input.losses}L`;
+
+  const details =
+    input.highlights && input.highlights.length > 0
+      ? input.highlights.slice(0, 3).map((h) => truncateText(h, 52))
+      : [
+          hideMoney
+            ? 'Privacidad activa · Solo Unidades y ROI'
+            : `Control de Bankroll · ${input.settledCount} picks liquidados`,
+          input.strictMode
+            ? 'Modo Estricto activo · Historial sin borrado'
+            : 'Escanea tus boletos con IA en 5 segundos',
+        ];
+
+  return {
+    kind: 'recap',
+    badge: `${periodTitle} · ${truncateText(input.bankrollName.toUpperCase(), 18)}`,
+    headline: truncateText(input.periodLabel, 44),
+    subline: `${input.settledCount} pick(s) liquidados · Récord ${recordText}`,
+    heroLabel: hideMoney ? 'RENDIMIENTO NETO (U)' : 'BALANCE NETO',
+    heroValue,
+    heroTone: tone,
+    metrics: [
+      {
+        label: 'ROI',
+        value: formatPct(input.roi, 1, true),
+        tone: (input.roi ?? 0) > 0 ? 'positive' : (input.roi ?? 0) < 0 ? 'negative' : 'neutral',
+      },
+      {
+        label: 'WIN RATE',
+        value: formatPct(winRate, 1),
+        tone: (winRate ?? 0) >= 0.524 ? 'positive' : 'neutral',
+      },
+      {
+        label: 'RÉCORD',
+        value: recordText,
+        tone: input.wins > input.losses ? 'positive' : input.wins < input.losses ? 'negative' : 'neutral',
+      },
+    ],
+    details,
+    footerRight: input.publicHandle ? `vaultkeeper.bet/b/${input.publicHandle}` : 'vaultkeeper.bet',
+    publicHandle: input.publicHandle,
+    strictMode: input.strictMode,
   };
 }
 
 export function buildShareCardModel(input: ShareCardInput, hideMoney: boolean): ShareCardModel {
   if (input.kind === 'calendar') return buildCalendarShareModel(input, hideMoney);
   if (input.kind === 'streak') return buildStreakShareModel(input, hideMoney);
+  if (input.kind === 'recap') return buildRecapShareModel(input, hideMoney);
   return buildBetShareModel(input, hideMoney);
+}
+
+/**
+ * Awaits browser font loading so Canvas text uses Space Grotesk / Space Mono on first render.
+ */
+export async function ensureShareCardFonts(): Promise<void> {
+  try {
+    if (typeof document !== 'undefined' && 'fonts' in document && document.fonts?.ready) {
+      await document.fonts.ready;
+    }
+  } catch {
+    // ignore font loading errors
+  }
 }
 
 function drawRoundedRect(
@@ -301,6 +414,22 @@ function drawRoundedRect(
   ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
+}
+
+function fitFontSize(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxPx: number,
+  minPx: number,
+  maxWidth: number,
+  fontBuilder: (px: number) => string,
+): number {
+  for (let px = maxPx; px >= minPx; px -= 2) {
+    ctx.font = fontBuilder(px);
+    if (ctx.measureText(text).width <= maxWidth) return px;
+  }
+  ctx.font = fontBuilder(minPx);
+  return minPx;
 }
 
 function wrapLines(
@@ -329,6 +458,34 @@ function wrapLines(
     lines[maxLines - 1] = truncateText(lines[maxLines - 1], Math.max(8, lines[maxLines - 1].length - 2));
   }
   return lines;
+}
+
+function drawQrCodeOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  url: string,
+  boxX: number,
+  boxY: number,
+  boxSize: number,
+  quietZone = 10,
+): void {
+  const qr = generateQrMatrix(url);
+  drawRoundedRect(ctx, boxX, boxY, boxSize, boxSize, 14);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+
+  const innerSize = boxSize - quietZone * 2;
+  const modulePx = innerSize / qr.size;
+  ctx.fillStyle = '#071020';
+
+  for (let r = 0; r < qr.size; r++) {
+    for (let c = 0; c < qr.size; c++) {
+      if (!qr.modules[r][c]) continue;
+      const x = boxX + quietZone + c * modulePx;
+      const y = boxY + quietZone + r * modulePx;
+      // Overlap by 0.2px to avoid subpixel hairline seams on mobile exports
+      ctx.fillRect(x, y, modulePx + 0.2, modulePx + 0.2);
+    }
+  }
 }
 
 export function renderShareCardToCanvas(
@@ -364,16 +521,18 @@ export function renderShareCardToCanvas(
   ctx.fillStyle = glow2;
   ctx.fillRect(0, 0, W, H);
 
+  // Keep the entire 9:16 card strictly inside the TikTok / IG Stories safe zone (y = 240..1490)
   const cardH = 1222;
-  const cardTop = aspect === 'story' ? Math.round((H - cardH) / 2) - 40 : 64;
+  const cardTop = aspect === 'story' ? 248 : 64;
   const offset = cardTop - 64;
+  const cardBottom = cardTop + cardH;
 
   // Outer Glass Card
   drawRoundedRect(ctx, 64, cardTop, W - 128, cardH, 44);
-  ctx.fillStyle = 'rgba(14, 27, 49, 0.90)';
+  ctx.fillStyle = 'rgba(14, 27, 49, 0.92)';
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
   ctx.stroke();
 
   // Brand Header
@@ -389,44 +548,51 @@ export function renderShareCardToCanvas(
   ctx.textBaseline = 'middle';
   ctx.fillText('VK', 130, 153 + offset);
 
+  const headerTagline = model.strictMode
+    ? 'Bankroll Público · Modo Estricto'
+    : model.publicHandle
+      ? 'Bankroll Público · vaultkeeper.bet'
+      : 'Control de Bankroll y apuestas';
+
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 34px "Space Grotesk", Inter, system-ui, sans-serif';
   ctx.fillText('VaultKeeper', 204, 144 + offset);
-  ctx.fillStyle = '#a3b3c9';
+  ctx.fillStyle = '#b8c7dc';
   ctx.font = '500 21px Inter, system-ui, sans-serif';
-  ctx.fillText('Diario privado de apuestas y bankroll', 204, 178 + offset);
+  ctx.fillText(headerTagline, 204, 178 + offset);
 
-  // Category pill
-  ctx.font = '700 22px "Space Mono", monospace';
-  const badgeText = model.badge;
+  // Category pill (clamped + WCAG AA contrast)
+  const maxBadgeInnerW = W - 276;
+  const badgeText = truncateText(model.badge, 42);
+  fitFontSize(ctx, badgeText, 22, 16, maxBadgeInnerW, (px) => `700 ${px}px "Space Mono", monospace`);
   const badgeWidth = Math.min(W - 232, ctx.measureText(badgeText).width + 44);
-  drawRoundedRect(ctx, 116, 224 + offset, badgeWidth, 46, 23);
-  ctx.fillStyle = 'rgba(0, 102, 255, 0.22)';
+  drawRoundedRect(ctx, 116, 222 + offset, badgeWidth, 46, 23);
+  ctx.fillStyle = 'rgba(0, 102, 255, 0.24)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(76, 154, 255, 0.5)';
+  ctx.strokeStyle = 'rgba(147, 197, 253, 0.55)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
-  ctx.fillStyle = '#4c9aff';
-  ctx.fillText(badgeText, 138, 248 + offset);
+  ctx.fillStyle = '#bfdbfe';
+  ctx.fillText(badgeText, 138, 246 + offset);
 
   // Headline & subline
   ctx.fillStyle = '#ffffff';
-  ctx.font = '700 54px "Space Grotesk", Inter, system-ui, sans-serif';
+  ctx.font = '700 52px "Space Grotesk", Inter, system-ui, sans-serif';
   const titleLines = wrapLines(ctx, model.headline, W - 232, 2);
-  let yCursor = 328 + offset;
+  let yCursor = 324 + offset;
   for (const line of titleLines) {
     ctx.fillText(line, 116, yCursor);
-    yCursor += 64;
+    yCursor += 60;
   }
 
-  ctx.fillStyle = '#a3b3c9';
-  ctx.font = '500 26px Inter, system-ui, sans-serif';
-  ctx.fillText(truncateText(model.subline, 58), 116, yCursor + 12);
+  ctx.fillStyle = '#b8c7dc';
+  ctx.font = '500 25px Inter, system-ui, sans-serif';
+  ctx.fillText(truncateText(model.subline, 56), 116, yCursor + 10);
 
   // Hero Stat Card
-  const heroTop = yCursor + 58;
-  drawRoundedRect(ctx, 116, heroTop, W - 232, 240, 32);
-  const heroGrad = ctx.createLinearGradient(116, heroTop, W - 116, heroTop + 240);
+  const heroTop = yCursor + 50;
+  drawRoundedRect(ctx, 116, heroTop, W - 232, 226, 32);
+  const heroGrad = ctx.createLinearGradient(116, heroTop, W - 116, heroTop + 226);
   heroGrad.addColorStop(0, 'rgba(0, 82, 204, 0.36)');
   heroGrad.addColorStop(1, 'rgba(101, 84, 192, 0.36)');
   ctx.fillStyle = heroGrad;
@@ -437,93 +603,125 @@ export function renderShareCardToCanvas(
 
   ctx.fillStyle = '#d6e0f0';
   ctx.font = '600 22px "Space Mono", monospace';
-  ctx.fillText(model.heroLabel, 156, heroTop + 62);
+  ctx.fillText(model.heroLabel, 156, heroTop + 56);
 
   ctx.fillStyle =
     model.heroTone === 'positive'
-      ? '#36b37e'
+      ? '#4ade80'
       : model.heroTone === 'negative'
-        ? '#ff5630'
+        ? '#ff7452'
         : '#ffffff';
-  ctx.font = '700 84px "Space Mono", monospace';
-  ctx.fillText(model.heroValue, 156, heroTop + 158);
+  fitFontSize(
+    ctx,
+    model.heroValue,
+    84,
+    46,
+    W - 312,
+    (px) => `700 ${px}px "Space Mono", monospace`,
+  );
+  ctx.fillText(model.heroValue, 156, heroTop + 148);
 
-  // 3 KPI Tiles
-  const tilesTop = heroTop + 276;
+  // 3 KPI Tiles (auto-fitted to prevent horizontal bleed)
+  const tilesTop = heroTop + 254;
   const tileGap = 20;
   const tileWidth = (W - 232 - tileGap * 2) / 3;
+  const tileInnerMaxW = tileWidth - 44;
+
   model.metrics.slice(0, 3).forEach((m, idx) => {
     const tx = 116 + idx * (tileWidth + tileGap);
-    drawRoundedRect(ctx, tx, tilesTop, tileWidth, 168, 24);
-    ctx.fillStyle = 'rgba(17, 31, 56, 0.9)';
+    drawRoundedRect(ctx, tx, tilesTop, tileWidth, 158, 24);
+    ctx.fillStyle = 'rgba(17, 31, 56, 0.92)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    ctx.fillStyle = '#8a9bb5';
-    ctx.font = '600 20px "Space Mono", monospace';
-    ctx.fillText(m.label, tx + 24, tilesTop + 52);
+    ctx.fillStyle = '#b8c7dc';
+    ctx.font = '600 19px "Space Mono", monospace';
+    ctx.fillText(truncateText(m.label, 14), tx + 22, tilesTop + 48);
 
     ctx.fillStyle =
       m.tone === 'positive'
-        ? '#36b37e'
+        ? '#4ade80'
         : m.tone === 'negative'
-          ? '#ff5630'
+          ? '#ff7452'
           : '#ffffff';
-    ctx.font = '700 36px "Space Mono", monospace';
-    ctx.fillText(truncateText(m.value, 14), tx + 24, tilesTop + 114);
+    const tileVal = truncateText(m.value, 14);
+    fitFontSize(ctx, tileVal, 34, 22, tileInnerMaxW, (px) => `700 ${px}px "Space Mono", monospace`);
+    ctx.fillText(tileVal, tx + 22, tilesTop + 108);
   });
 
-  // Details Box
-  const detailsTop = tilesTop + 204;
-  drawRoundedRect(ctx, 116, detailsTop, W - 232, 224, 24);
+  // Details Box (compact max 3 lines so QR + URL footer fits cleanly inside card safe zone)
+  const detailsTop = tilesTop + 184;
+  const footerStripH = 136;
+  const detailsH = Math.max(128, cardBottom - footerStripH - 20 - detailsTop);
+  drawRoundedRect(ctx, 116, detailsTop, W - 232, detailsH, 24);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
   ctx.fill();
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
   ctx.stroke();
 
-  ctx.fillStyle = '#d6e0f0';
-  ctx.font = '500 25px Inter, system-ui, sans-serif';
-  let detailY = detailsTop + 56;
-  for (const line of model.details.slice(0, 4)) {
-    ctx.fillText(`• ${line}`, 148, detailY);
-    detailY += 44;
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '500 24px Inter, system-ui, sans-serif';
+  let detailY = detailsTop + 42;
+  for (const line of model.details.slice(0, 3)) {
+    if (detailY > detailsTop + detailsH - 20) break;
+    ctx.fillText(`• ${truncateText(line, 52)}`, 144, detailY);
+    detailY += 40;
   }
 
-  // Footer inside Glass Card
-  const cardBottom = cardTop + cardH;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  // Structured Footer Strip INSIDE Glass Card (safe from TikTok / IG Stories bottom overlays)
+  const footerTop = cardBottom - footerStripH;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
   ctx.beginPath();
-  ctx.moveTo(116, cardBottom - 94);
-  ctx.lineTo(W - 116, cardBottom - 94);
+  ctx.moveTo(116, footerTop);
+  ctx.lineTo(W - 116, footerTop);
   ctx.stroke();
 
-  ctx.fillStyle = '#4c9aff';
-  ctx.font = '700 28px "Space Mono", monospace';
-  ctx.fillText('vaultkeeper.bet', 116, cardBottom - 48);
+  const qrUrl = model.publicHandle
+    ? `https://vaultkeeper.bet/b/${model.publicHandle}`
+    : 'https://vaultkeeper.bet/';
+  const showQr = Boolean(model.publicHandle) || model.kind === 'recap';
 
-  ctx.fillStyle = '#8a9bb5';
-  ctx.font = '500 22px Inter, system-ui, sans-serif';
-  const rightW = ctx.measureText(model.footerRight).width;
-  ctx.fillText(model.footerRight, W - 116 - rightW, cardBottom - 48);
+  const qrSize = 108;
+  const qrX = W - 116 - qrSize;
+  const qrY = footerTop + Math.round((footerStripH - qrSize) / 2);
 
-  // Extra viral CTA banner at the bottom of 9:16 Story format
-  if (aspect === 'story') {
-    const pillY = cardBottom + 54;
-    const ctaText = 'Escanea tus tickets gratis en vaultkeeper.bet';
-    ctx.font = '600 24px Inter, system-ui, sans-serif';
-    const ctaW = ctx.measureText(ctaText).width + 72;
-    const ctaX = Math.round((W - ctaW) / 2);
-    drawRoundedRect(ctx, ctaX, pillY, ctaW, 64, 32);
-    ctx.fillStyle = 'rgba(0, 82, 204, 0.30)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(76, 154, 255, 0.45)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(ctaText, ctaX + 36, pillY + 33);
+  if (showQr) {
+    drawQrCodeOnCanvas(ctx, qrUrl, qrX, qrY, qrSize, 10);
   }
+
+  const textRightBudget = showQr ? qrX - 140 : W - 232;
+  const displayUrl = model.publicHandle
+    ? `vaultkeeper.bet/b/${model.publicHandle}`
+    : 'vaultkeeper.bet';
+
+  ctx.fillStyle = '#b8c7dc';
+  ctx.font = '600 18px "Space Mono", monospace';
+  ctx.fillText(
+    model.publicHandle
+      ? model.strictMode
+        ? 'HISTORIAL EN VIVO · MODO ESTRICTO'
+        : 'HISTORIAL EN VIVO'
+      : 'ESCANEA TUS TICKETS GRATIS',
+    116,
+    footerTop + 44,
+  );
+
+  ctx.fillStyle = '#93c5fd';
+  fitFontSize(
+    ctx,
+    displayUrl,
+    28,
+    20,
+    textRightBudget,
+    (px) => `700 ${px}px "Space Mono", monospace`,
+  );
+  ctx.fillText(displayUrl, 116, footerTop + 82);
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '500 20px Inter, system-ui, sans-serif';
+  ctx.fillText(truncateText(model.footerRight, 42), 116, footerTop + 114);
 }
 
 export async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {

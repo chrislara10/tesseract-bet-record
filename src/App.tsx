@@ -11,6 +11,7 @@ import {
   CreditCard,
   Crown,
   Download,
+  Globe,
   LogOut,
   Pencil,
   Plus,
@@ -35,6 +36,11 @@ import type {
 import { computeBets, calcFlatUnitStake, formatCurrency, getCurrentWinStreak } from './lib/betMath';
 import type { ShareCardInput } from './lib/shareCard';
 import { trackEvent } from './lib/telemetry';
+import {
+  claimReferralBonusSilently,
+  syncPublicBankroll,
+  verifyScannedBet,
+} from './lib/publicBankrollClient';
 import { buildBankrollBySportsbook } from './lib/analytics';
 import {
   getBankrollPrefs,
@@ -87,6 +93,9 @@ const ShareCardModal = lazy(() =>
 const DeleteAccountModal = lazy(() =>
   import('./components/DeleteAccountModal').then((m) => ({ default: m.DeleteAccountModal })),
 );
+const PublicBankrollModal = lazy(() =>
+  import('./components/PublicBankrollModal').then((m) => ({ default: m.PublicBankrollModal })),
+);
 const BankrollTrendedView = lazy(() =>
   import('./views/BankrollTrendedView').then((m) => ({ default: m.BankrollTrendedView })),
 );
@@ -135,6 +144,9 @@ export default function App() {
   const [userPlan, setUserPlan] = useState<UserPlan>('free');
   const [userCreatedAtMs, setUserCreatedAtMs] = useState<number | null>(null);
   const [cloudAiScansUsed, setCloudAiScansUsed] = useState(0);
+  const [referralBonusScans, setReferralBonusScans] = useState(0);
+  const [strictLockedBankrolls, setStrictLockedBankrolls] = useState<Record<string, string>>({});
+  const [showPublicBankrollModal, setShowPublicBankrollModal] = useState(false);
   const [localScansUsed, setLocalScansUsed] = useState(() => getLocalMonthlyScanCount('local'));
 
   const [state, setState] = useState<AppState>(() => loadState());
@@ -179,7 +191,7 @@ export default function App() {
   const cloudActive = Boolean(isFirebaseConfigured && user && !demoMode);
   const isAdmin = isAdminEmail(user?.email) && Boolean(user?.emailVerified);
   const freeMaxBankrolls = getFreeMaxBankrolls(userCreatedAtMs);
-  const freeMaxScans = getFreeMaxScans(userCreatedAtMs);
+  const freeMaxScans = getFreeMaxScans(userCreatedAtMs) + referralBonusScans;
   const scanUserKey = cloudActive && user ? user.uid : 'local';
   const aiScansUsed = Math.max(cloudAiScansUsed, localScansUsed);
 
@@ -253,6 +265,8 @@ export default function App() {
       setUserPlan('free');
       setUserCreatedAtMs(null);
       setCloudAiScansUsed(0);
+      setReferralBonusScans(0);
+      setStrictLockedBankrolls({});
       setState(nextUser ? { bets: [], ref: getSeedState().ref } : loadState());
       setUser(nextUser);
       setAuthReady(true);
@@ -265,8 +279,19 @@ export default function App() {
     });
   }, []);
 
-  useCloudSync({ cloudActive, user, setState, setUserPlan, setUserCreatedAtMs,
-    setCloudAiScansUsed, setShowOnboarding, setPendingLocalImport, notify });
+  useCloudSync({
+    cloudActive,
+    user,
+    setState,
+    setUserPlan,
+    setUserCreatedAtMs,
+    setCloudAiScansUsed,
+    setReferralBonusScans,
+    setStrictLockedBankrolls,
+    setShowOnboarding,
+    setPendingLocalImport,
+    notify,
+  });
 
   // Persist to localStorage only in local/demo mode
   useEffect(() => {
@@ -373,8 +398,18 @@ export default function App() {
     });
 
     if (cloudActive && user) {
+      const targetId = savedBet.bankrollId ?? activeBankroll.id;
+      const receiptId = savedBet.scanReceiptId;
       runCloudSync(
-        saveUserBet(user.uid, savedBet),
+        saveUserBet(user.uid, savedBet, isNewBet).then(async () => {
+          if (isNewBet && receiptId) {
+            await verifyScannedBet(savedBet.id, receiptId).catch(() => undefined);
+          }
+          if (isNewBet) claimReferralBonusSilently();
+          if (activeBankroll.publicEnabled && activeBankroll.publicHandle) {
+            await syncPublicBankroll(targetId).catch(() => undefined);
+          }
+        }),
         'No se pudo guardar la apuesta en la nube. Revisa tu conexión.',
       );
       if (nextRef) {
@@ -474,6 +509,11 @@ export default function App() {
 
   function handleDeleteBet(id: string) {
     const deleted = state.bets.find((b) => b.id === id);
+    const betBrId = deleted?.bankrollId ?? 'default';
+    if (betBrId in strictLockedBankrolls || activeBankroll.strictMode) {
+      notify('Modo Estricto activo: los picks de este Bankroll no se pueden eliminar.');
+      return;
+    }
     setState((prev) => ({
       ...prev,
       bets: prev.bets.filter((b) => b.id !== id),
@@ -520,8 +560,13 @@ export default function App() {
       }),
     }));
     if (cloudActive && user && updated) {
+      const settledBet = updated;
       runCloudSync(
-        saveUserBet(user.uid, updated),
+        saveUserBet(user.uid, settledBet, false).then(async () => {
+          if (activeBankroll.publicEnabled && activeBankroll.publicHandle) {
+            await syncPublicBankroll(activeBankroll.id).catch(() => undefined);
+          }
+        }),
         'No se pudo actualizar el resultado en la nube.',
       );
     }
@@ -1018,6 +1063,23 @@ export default function App() {
                       )}
                     </button>
                   </form>
+                  {cloudActive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBankrollMenuOpen(false);
+                        setShowPublicBankrollModal(true);
+                      }}
+                      className="mt-2 w-full min-h-[40px] px-3 rounded-xl border border-accent/35 bg-accent-soft/50 hover:bg-accent-soft text-xs font-semibold text-accent-hi flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {activeBankroll.publicEnabled && activeBankroll.publicHandle
+                          ? `Público: /b/${activeBankroll.publicHandle}`
+                          : 'Compartir Bankroll Público'}
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1683,6 +1745,55 @@ export default function App() {
             input={shareInput}
             onClose={() => setShareInput(null)}
             onNotify={(msg) => notify(msg)}
+          />
+        </Suspense>
+      )}
+
+      {showPublicBankrollModal && cloudActive && (
+        <Suspense fallback={null}>
+          <PublicBankrollModal
+            bankroll={activeBankroll}
+            defaultDisplayName={user?.displayName ?? ''}
+            unitValue={calcFlatUnitStake(
+              bankrollSummary.currentTotal,
+              (state.ref.bankrollPrefs ?? getBankrollPrefs()).unitPct,
+            )}
+            isStrictLocked={activeBankroll.id in strictLockedBankrolls}
+            onUpdated={(patch) => {
+              const updatedBankrolls = bankrolls.map((b) =>
+                b.id === activeBankroll.id ? { ...b, ...patch } : b,
+              );
+              handleRefChange({ ...activeRef, bankrolls: updatedBankrolls });
+            }}
+            onOpenRecapCard={(handle, strictMode) => {
+              setShowPublicBankrollModal(false);
+              const settled = computedBets.filter((b) => b.result !== 'Pending');
+              const wins = settled.filter((b) => b.result === 'Win').length;
+              const losses = settled.filter((b) => b.result === 'Loss').length;
+              const pushes = settled.filter((b) => b.result === 'Push').length;
+              const netProfit = settled.reduce((s, b) => s + (b.profit ?? 0), 0);
+              const risk = settled.reduce((s, b) => s + (b.isFreebet ? 0 : b.betAmount), 0);
+              setShareInput({
+                kind: 'recap',
+                period: 'monthly',
+                periodLabel: activeBankroll.name,
+                bankrollName: activeBankroll.name,
+                netProfit,
+                wins,
+                losses,
+                pushes,
+                roi: risk > 0 ? netProfit / risk : null,
+                unitValue: calcFlatUnitStake(
+                  bankrollSummary.currentTotal,
+                  (state.ref.bankrollPrefs ?? getBankrollPrefs()).unitPct,
+                ),
+                settledCount: settled.length,
+                publicHandle: handle,
+                strictMode,
+              });
+            }}
+            onNotify={(msg) => notify(msg)}
+            onClose={() => setShowPublicBankrollModal(false)}
           />
         </Suspense>
       )}

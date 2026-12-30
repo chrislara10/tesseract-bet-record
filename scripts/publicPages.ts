@@ -57,6 +57,38 @@ export const pages: Page[] = [
     ],
   },
   {
+    slug: 'calculadora-parlay', name: 'Parlay', tool: 'parlay',
+    title: 'Calculadora de Parlay y combinadas',
+    description: 'Calcula los Odds combinados, la ganancia neta potencial y el cobro total de tu Parlay de 2 hasta 10 selecciones.',
+    fields: [
+      ['Monto apostado', '500'],
+      ['Selección 1', '-110', '1.91'],
+      ['Selección 2', '+120', '2.20'],
+      ['Selección 3', '-125', '1.80'],
+    ],
+    sections: [
+      ['Cómo se calcula un Parlay', 'Convierte cada selección a cuota decimal y multiplica todas entre sí. Luego multiplica esa cuota combinada por tu monto apostado para obtener el cobro total, y resta lo apostado para conocer tu ganancia neta.'],
+      ['Cómo afecta un Push en tu Parlay', 'En la mayoría de sportsbooks, si una selección termina en Push (empate/anulada), esa pierna se elimina y el Parlay se recalcula multiplicando únicamente las selecciones restantes.'],
+      ['Riesgo real frente a apuestas simples', 'Cada pierna que agregas multiplica la probabilidad combinada hacia abajo y acumula el margen de la casa. Registrar tus Parlays aparte de tus apuestas simples te muestra si realmente aportan ROI positivo a tu Bankroll.'],
+    ],
+  },
+  {
+    slug: 'calculadora-kelly', name: 'Kelly', tool: 'kelly',
+    title: 'Calculadora de Criterio de Kelly para Bankroll',
+    description: 'Estima cuánto apostar según tu Bankroll disponible, los Odds del mercado, tu probabilidad estimada y la fracción de Kelly.',
+    fields: [
+      ['Bankroll disponible', '10000'],
+      ['Cuota del mercado', '+110', '2.10'],
+      ['Tu probabilidad estimada (%)', '55'],
+      ['Fracción de Kelly (0.25 = cuarto)', '0.25'],
+    ],
+    sections: [
+      ['Cómo funciona el Criterio de Kelly', 'Compara tu probabilidad estimada de acierto frente a la probabilidad implícita de la cuota. Si tu probabilidad supera a la del mercado, Kelly calcula qué porcentaje de tu Bankroll maximiza el crecimiento a largo plazo; si no hay ventaja, sugiere 0.'],
+      ['Por qué usar Kelly fraccional (0.25x o 0.5x)', 'El Kelly completo asume que conoces la probabilidad real con exactitud perfecta y produce caídas bruscas cuando sobrestimas tu ventaja. Usar un cuarto de Kelly (0.25) reduce drásticamente la varianza protegiendo tu Bankroll.'],
+      ['Disciplina y límite de riesgo', 'Ninguna fórmula garantiza ganancias si tu estimación de probabilidad está sesgada. Usa el resultado como techo informativo y compáralo con tu historial real de CLV y ROI en VaultKeeper.'],
+    ],
+  },
+  {
     slug: 'metodologia', name: 'Metodología',
     title: 'Cómo calcula VaultKeeper tus estadísticas',
     description: 'Criterios matemáticos de liquidación, ROI, Bankroll disponible, CLV y compatibilidad con Excel en VaultKeeper.',
@@ -138,7 +170,12 @@ export function renderPage(page: Page, script: string) {
   const nav = pages.map(p => `<a href="${pathFor(p)}" ${p === page ? 'aria-current="page"' : ''}>${p.name}</a>`).join('');
   const fields = page.fields?.map(([label, value, decimal]) =>
     `<label>${label}<input type="text" inputmode="${decimal ? 'text' : 'decimal'}" autocomplete="off" maxlength="20" value="${value}" data-decimal="${decimal ?? ''}"></label>`).join('');
-  const format = page.fields?.[0][2] ? `<label>Formato de entrada<select><option value="american">Americano</option><option value="decimal">Decimal</option></select></label>` : '';
+  const format = page.fields?.some(field => Boolean(field[2]))
+    ? `<label>Formato de cuotas<select><option value="american">Americano</option><option value="decimal">Decimal</option></select></label>`
+    : '';
+  const addLegControl = page.tool === 'parlay'
+    ? `<button type="button" data-add-leg="1">+ Agregar selección</button>`
+    : '';
   const initialOutput = page.tool
     ? calculate(page.tool, page.fields!.map(field => field[1]))
         .map(([label, value]) => `<span>${escapeHtml(label)}<strong>${escapeHtml(value)}</strong></span>`)
@@ -165,7 +202,7 @@ export function renderPage(page: Page, script: string) {
 <small>${page.tool ? 'Calculadora gratuita · Sin registro' : 'Método de cálculo'}</small>
 <h1>${page.title}</h1><p>${page.description}</p>
 ${page.tool ? `<section data-tool="${page.tool}" aria-label="Calculadora">
-<div>${format}${fields}<button type="button">Restablecer ejemplo</button></div>
+<div>${format}${fields}${addLegControl}<button type="button" data-reset="1">Restablecer ejemplo</button></div>
 <output aria-live="polite" aria-atomic="true">${initialOutput}</output>
 </section><p class="note">Cálculo instantáneo en tu navegador. No guardamos ni enviamos estos valores.</p>
 <script type="module" src="${script}"></script>` : ''}

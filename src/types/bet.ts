@@ -21,6 +21,11 @@ export interface BankrollProfile {
   name: string;
   createdAt: string;
   sportsbooks?: SportsbookRef[];
+  publicHandle?: string;
+  publicEnabled?: boolean;
+  publicUnitsOnly?: boolean;
+  strictMode?: boolean;
+  strictLockedAt?: string;
 }
 
 export interface BetLeg {
@@ -58,6 +63,9 @@ export interface Bet {
   description?: string;
   legs?: BetLeg[];
   isFreebet?: boolean;
+  aiVerified?: boolean;
+  createdAt?: string;
+  scanReceiptId?: string;
 }
 
 export interface ComputedBet extends Bet {
